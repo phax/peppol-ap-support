@@ -111,6 +111,11 @@ Note: prior to v2.4.2 there was no dedicated BOM and `peppol-ap-support-parent-p
 
 # News and noteworthy
 
+v2.5.0 - work in progress
+* Updated to peppol-reporting 5.0.0
+* `PeppolReportMongoDBHandler.createPeppolReportingConfigured (IConfig)` now throws the checked `PeppolReportingBackendException` if the required configuration properties are not present.
+  This is incompatible for callers, which need to handle or declare the exception
+
 v2.4.2 - 2026-11-15
 * Added the new submodule `peppol-ap-support-bom` as a Maven BOM (Bill of Materials) for all peppol-ap-support artifacts.
   Use it instead of `peppol-ap-support-parent-pom` when importing the managed versions

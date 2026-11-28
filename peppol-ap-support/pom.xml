@@ -30,6 +30,7 @@
   <description>Peppol Access Point support functions</description>
   <url>https://github.com/phax/peppol-ap-support/peppol-ap-support</url>
   <inceptionYear>2025</inceptionYear>
+  
   <licenses>
     <license>
       <name>Apache 2</name>
@@ -37,6 +38,7 @@
       <distribution>repo</distribution>
     </license>
   </licenses>
+  
   <dependencies>
     <dependency>
       <groupId>com.helger.peppol</groupId>
@@ -46,6 +48,7 @@
       <groupId>com.helger.peppol</groupId>
       <artifactId>peppol-directory-businesscard</artifactId>
     </dependency>
+    
     <dependency>
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>

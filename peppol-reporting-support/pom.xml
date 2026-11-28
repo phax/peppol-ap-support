@@ -39,9 +39,6 @@
     </license>
   </licenses>
   
-  <properties>
-  </properties>
-  
   <dependencies>
     <dependency>
       <groupId>com.helger.peppol</groupId>
