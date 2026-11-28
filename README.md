@@ -111,7 +111,7 @@ Note: prior to v2.4.2 there was no dedicated BOM and `peppol-ap-support-parent-p
 
 # News and noteworthy
 
-v2.5.0 - work in progress
+v2.5.0 - 2026-11-28
 * Updated to peppol-reporting 5.0.0
 * `PeppolReportMongoDBHandler.createPeppolReportingConfigured (IConfig)` now throws the checked `PeppolReportingBackendException` if the required configuration properties are not present.
   This is incompatible for callers, which need to handle or declare the exception
