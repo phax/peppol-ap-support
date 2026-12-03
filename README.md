@@ -31,16 +31,25 @@ The Peppol Reporting support library offers simple ways to validate, store and s
 It support different backends based on the `IPeppolReportStorage` interface.
 Custom forms of this interface may be created and used.
 
-Since v2.6.0 all contained backends also implement the `IPeppolReportStorageReader` interface to read the stored data back.
+Since v3.0.0 all contained backends also implement the `IPeppolReportStorageReader` interface to read the stored data back.
 It lists the reports and the sending reports per period and report type (newest first) and reads a single one by its ID.
 The `forEach...` methods hand out the entries one after the other (either the metadata only or the full data including the payload), so that not all entries need to be kept in memory.
 The IDs are backend specific and must be treated as opaque strings.
+
+Since v3.0.0 all contained backends accept reports and sending reports of at least 100 MB.
+Payloads with a UTF-8 representation of at least 1 MiB are stored GZip compressed (a TSR compresses by a factor of about 60), smaller payloads are stored as is.
+Each entry carries an indicator of its payload encoding (`plain` or `gzip`, see `EPeppolReportPayloadEncoding`), so that entries stored by older versions are still read correctly.
+The readers decompress transparently.
+The threshold can be changed per backend with `setCompressionThresholdBytes (long)` (0 means that every payload is compressed).
+If a payload is still too large for the backend after compression, storing fails (`EPeppolReportStoringState.STORAGE_FAILED`) and the reason is logged.
 
 ## MongoDB backend
 
 Allows to store data in collections `peppol-reports` and `peppol-reporting-sending-reports`.
 You may either use the same database as you use for Peppol Reporting (see the [peppol-reporting](https://github.com/phax/peppol-reporting) project) or define explicit parameters.
 The IDs used for reading are the hex representations of the MongoDB `_id` values.
+Compressed payloads are stored as BSON binary in the `payload` field, and the field `payloadencoding` contains the encoding (documents without it are not compressed).
+A document must not exceed the MongoDB limit of 16 MB, which applies to the compressed payload.
 
 ## SQL backend
 
@@ -68,7 +77,11 @@ For Peppol Report storage SQL backend supports the following configuration prope
 Database change management is done with the Open Source version of Flyway.
 All the Flyway DDL scripts are available in the folder https://github.com/phax/peppol-ap-support/tree/main/peppol-reporting-support/src/main/resources/db
 
-Since v2.6.0 the tables `peppol_report` and `peppol_sending_report` have a generated primary key column `id` (Flyway migration `V3`), which is used as the ID for reading.
+Since v3.0.0 the tables `peppol_report` and `peppol_sending_report` have a generated primary key column `id` (Flyway migration `V3`), which is used as the ID for reading.
+The same migration adds the column `repencoding` with the payload encoding (existing rows get `plain`); compressed payloads are stored Base64 encoded in the existing text columns.
+It also changes the payload columns to `LONGTEXT` on MySQL and to `clob(1G)` on DB2 (a `clob` without length is limited to 1 MB).
+
+Note for MySQL: the server setting `max_allowed_packet` (64 MB by default in MySQL 8) limits the size of a single statement, and therefore the size of a stored (compressed and Base64 encoded) payload.
 
 It can be configured as followed:
 * **`peppol.report.flyway.enabled`**: `true` if Flyway should be enabled, `false` if not. Defaults to `true`.
@@ -86,6 +99,7 @@ It can be configured as followed:
 Allows to store Peppol Reports as well as Peppol Reporting Sending reports on disk, in a customizable folder structure.
 All information are stored in a custom XML format. 
 The IDs used for reading are the file paths relative to the base directory.
+Compressed payloads are stored Base64 encoded, and the payload element (`ReportXML` or `SendingReport`) has the attribute `encoding="gzip"`.
 Reading parses all files below the base directory, so the file backend is meant for small amounts of data only.
 
 # Maven usage
@@ -121,7 +135,14 @@ Note: prior to v2.4.2 there was no dedicated BOM and `peppol-ap-support-parent-p
 
 # News and noteworthy
 
-v2.6.0 - work in progress
+v3.0.0 - work in progress
+* The version was changed from v2.6.0 to v3.0.0 because of the incompatible changes
+* All backends now accept reports and sending reports of at least 100 MB: payloads of at least 1 MiB (UTF-8) are stored GZip compressed, smaller ones as is. The readers decompress transparently, and entries stored by older versions are still read. See [#9](https://github.com/phax/peppol-ap-support/issues/9)
+* Added the new enum `EPeppolReportPayloadEncoding` and the new class `PeppolReportPayloadHelper`
+* Added `setCompressionThresholdBytes (long)` to `PeppolReportStorageSQL`, `PeppolReportStorageMongoDB` and `PeppolReportStorageFileXML`
+* Added `getAsMicroElement (String, String, long)` with a compression threshold to `PeppolReportData` and `PeppolReportSendingReportData`
+* (MongoDB) A document exceeding the BSON size limit is now reported as a storage failure instead of throwing a `BsonMaximumSizeExceededException`
+* (SQL) The Flyway migration `V3` also adds the column `repencoding` to both tables, changes the payload columns to `LONGTEXT` on MySQL and to `clob(1G)` on DB2
 * Requires ph-db 8.5.5
 * Incompatible: `IPeppolReportStorage.storePeppolReport` and `storePeppolReportingSendingReport` now return the storage specific ID of the new entry (the same ID as used by `IPeppolReportStorageReader`) or `null` if storing failed, instead of `ESuccess`. See [#8](https://github.com/phax/peppol-ap-support/issues/8)
 * Incompatible: `PeppolReportingSupport.validateAndStorePeppolTSR10` and `validateAndStorePeppolEUSR11` now return a `PeppolReportStoringResult` instead of `ESuccess`. It contains the new enum `EPeppolReportStoringState` (`VALID_STORED`, `INVALID_STORED`, `SERIALISATION_FAILED`, `STORAGE_FAILED`) and the ID of the stored report. See [#8](https://github.com/phax/peppol-ap-support/issues/8)

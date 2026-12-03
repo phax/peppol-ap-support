@@ -32,7 +32,7 @@ import com.helger.base.tostring.ToStringGenerator;
  * contains the outcome and the storage specific ID of the stored report.
  *
  * @author Philip Helger
- * @since 2.6.0
+ * @since 3.0.0
  */
 @Immutable
 public class PeppolReportStoringResult implements ISuccessIndicator

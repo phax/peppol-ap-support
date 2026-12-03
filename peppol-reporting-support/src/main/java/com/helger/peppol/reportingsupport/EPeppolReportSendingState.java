@@ -22,7 +22,7 @@ import com.helger.base.state.ISuccessIndicator;
  * The outcome of sending a Peppol Report with {@link PeppolReportingSupport}.
  *
  * @author Philip Helger
- * @since 2.6.0
+ * @since 3.0.0
  */
 public enum EPeppolReportSendingState implements ISuccessIndicator
 {

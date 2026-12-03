@@ -18,3 +18,7 @@
 -- Add a generated primary key to identify single entries; existing rows get a value
 ALTER TABLE peppol_report         ADD COLUMN id bigserial PRIMARY KEY;
 ALTER TABLE peppol_sending_report ADD COLUMN id bigserial PRIMARY KEY;
+
+-- The encoding of the payload (see EPeppolReportPayloadEncoding); existing rows are not compressed
+ALTER TABLE peppol_report         ADD COLUMN repencoding varchar(10) NOT NULL DEFAULT 'plain';
+ALTER TABLE peppol_sending_report ADD COLUMN repencoding varchar(10) NOT NULL DEFAULT 'plain';

@@ -34,7 +34,7 @@ import com.helger.peppol.reportingsupport.EPeppolReportType;
  * sending report content itself. Used to list the stored sending reports.
  *
  * @author Philip Helger
- * @since 2.6.0
+ * @since 3.0.0
  */
 @Immutable
 public class PeppolReportSendingReportInfo implements IHasID <String>

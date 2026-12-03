@@ -43,6 +43,7 @@ import com.helger.io.file.FilenameHelper;
 import com.helger.peppol.reportingsupport.EPeppolReportType;
 import com.helger.peppol.reportingsupport.IPeppolReportStorage;
 import com.helger.peppol.reportingsupport.IPeppolReportStorageReader;
+import com.helger.peppol.reportingsupport.PeppolReportPayloadHelper;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
 import com.helger.peppol.reportingsupport.domain.PeppolReportInfo;
 import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportData;
@@ -58,7 +59,9 @@ import com.helger.xml.microdom.serialize.MicroWriter;
  * the data as XML on disk. The IDs used for reading are the file paths relative to the base
  * directory. Reading needs to parse all files below the base directory, so it is meant for small
  * amounts of data only. The <code>forEach</code> methods keep the metadata of all matching entries
- * in memory to determine the order, but not the payloads.
+ * in memory to determine the order, but not the payloads.<br>
+ * Since v3.0.0 payloads reaching the compression threshold are stored GZip compressed and Base64
+ * encoded, with the attribute <code>encoding="gzip"</code> on the payload element.
  *
  * @author Philip Helger
  */
@@ -67,13 +70,13 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
   /**
    * The filename suffix of the Peppol Report files
    *
-   * @since 2.6.0
+   * @since 3.0.0
    */
   public static final String FILENAME_SUFFIX_PEPPOL_REPORT = "peppol-report.xml";
   /**
    * The filename suffix of the Peppol Report Sending Report files
    *
-   * @since 2.6.0
+   * @since 3.0.0
    */
   public static final String FILENAME_SUFFIX_SENDING_REPORT = "sending-report.xml";
 
@@ -81,6 +84,7 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
 
   private final File m_aBaseDir;
   private final IPeppolReportStorageFilenameProvider m_aFilenameProvider;
+  private long m_nCompressionThresholdBytes = PeppolReportPayloadHelper.DEFAULT_COMPRESSION_THRESHOLD_BYTES;
 
   /**
    * Constructor
@@ -107,6 +111,25 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
   }
 
   /**
+   * Get the decoded payload of a child element.
+   *
+   * @param eRoot
+   *        The root element. May not be <code>null</code>.
+   * @param sElementName
+   *        The name of the payload element. May not be <code>null</code>.
+   * @return <code>null</code> if the element is not present or the payload cannot be decoded.
+   */
+  @Nullable
+  private static String _getDecodedChildText (@NonNull final IMicroElement eRoot, @NonNull final String sElementName)
+  {
+    final IMicroElement e = eRoot.getFirstChildElement (sElementName);
+    if (e == null)
+      return null;
+    return PeppolReportPayloadHelper.getDecodedFromText (e.getTextContent (),
+                                                         e.getAttributeValue (PeppolReportData.XML_ATTR_ENCODING));
+  }
+
+  /**
    * Read the report period from the root element.
    *
    * @param eRoot
@@ -120,7 +143,7 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
     String sMonth = _getChildText (eRoot, "ReportMonth");
     if (sMonth == null)
     {
-      // Files written before v2.6.0 contain the month as a second "ReportType" element
+      // Files written before v3.0.0 contain the month as a second "ReportType" element
       final ICommonsList <IMicroElement> aReportTypes = eRoot.getAllChildElements ("ReportType");
       if (aReportTypes.size () == 2)
         sMonth = aReportTypes.get (1).getTextContent ();
@@ -153,7 +176,7 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
     final LocalDateTime aCreationDT = PDTWebDateHelper.getLocalDateTimeFromXSD (_getChildText (eRoot,
                                                                                                "ReportCreationDT"));
     final IMicroElement eReportXML = eRoot.getFirstChildElement ("ReportXML");
-    final String sReportXML = eReportXML == null ? null : eReportXML.getTextContent ();
+    final String sReportXML = _getDecodedChildText (eRoot, "ReportXML");
     if (eReportType == null || aReportPeriod == null || aCreationDT == null || StringHelper.isEmpty (sReportXML))
     {
       LOGGER.warn ("The file '" + aFile.getAbsolutePath () + "' is not a valid Peppol Report file");
@@ -187,7 +210,11 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
     final YearMonth aReportPeriod = _getReportPeriod (eRoot);
     final LocalDateTime aCreationDT = PDTWebDateHelper.getLocalDateTimeFromXSD (_getChildText (eRoot,
                                                                                                "ReportCreationDT"));
-    if (eReportType == null || aReportPeriod == null || aCreationDT == null)
+    final String sContent = _getDecodedChildText (eRoot, "SendingReport");
+    if (eReportType == null ||
+        aReportPeriod == null ||
+        aCreationDT == null ||
+        (sContent == null && StringHelper.isNotEmpty (_getChildText (eRoot, "SendingReport"))))
     {
       LOGGER.warn ("The file '" + aFile.getAbsolutePath () + "' is not a valid Peppol Report Sending Report file");
       return null;
@@ -195,7 +222,7 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
     return new PeppolReportSendingReportData (eReportType,
                                               aReportPeriod,
                                               aCreationDT,
-                                              _getChildText (eRoot, "SendingReport"));
+                                              sContent);
   }
 
   /**
@@ -236,6 +263,36 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
     if (!aFile.isFile () || !FileHelper.isParentDirectory (m_aBaseDir, aFile))
       return null;
     return aFile;
+  }
+
+  /**
+   * Get the compression threshold in bytes.
+   *
+   * @return The compression threshold in bytes. Always &ge; 0.
+   * @since 3.0.0
+   */
+  public final long getCompressionThresholdBytes ()
+  {
+    return m_nCompressionThresholdBytes;
+  }
+
+  /**
+   * Set the compression threshold. Payloads with a UTF-8 representation of at least this number of
+   * bytes are stored GZip compressed and Base64 encoded. Defaults to
+   * {@link PeppolReportPayloadHelper#DEFAULT_COMPRESSION_THRESHOLD_BYTES}.
+   *
+   * @param nCompressionThresholdBytes
+   *        The compression threshold in bytes. Must be &ge; 0. 0 means that every payload is
+   *        compressed.
+   * @return this for chaining
+   * @since 3.0.0
+   */
+  @NonNull
+  public final PeppolReportStorageFileXML setCompressionThresholdBytes (final long nCompressionThresholdBytes)
+  {
+    ValueEnforcer.isGE0 (nCompressionThresholdBytes, "CompressionThresholdBytes");
+    m_nCompressionThresholdBytes = nCompressionThresholdBytes;
+    return this;
   }
 
   @NonNull
@@ -291,7 +348,7 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
   public String storePeppolReport (@NonNull final PeppolReportData aReportData)
   {
     final IMicroDocument aDoc = new MicroDocument ();
-    aDoc.addChild (aReportData.getAsMicroElement (null, "PeppolReportData"));
+    aDoc.addChild (aReportData.getAsMicroElement (null, "PeppolReportData", m_nCompressionThresholdBytes));
     final File aTarget = new File (m_aBaseDir,
                                    m_aFilenameProvider.getFilename (aReportData.getReportPeriod (),
                                                                     aReportData.getReportType (),
@@ -309,7 +366,7 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
   public String storePeppolReportingSendingReport (@NonNull final PeppolReportSendingReportData aSendingReportData)
   {
     final IMicroDocument aDoc = new MicroDocument ();
-    aDoc.addChild (aSendingReportData.getAsMicroElement (null, "SendingReportData"));
+    aDoc.addChild (aSendingReportData.getAsMicroElement (null, "SendingReportData", m_nCompressionThresholdBytes));
     final File aTarget = new File (m_aBaseDir,
                                    m_aFilenameProvider.getFilename (aSendingReportData.getReportPeriod (),
                                                                     aSendingReportData.getReportType (),

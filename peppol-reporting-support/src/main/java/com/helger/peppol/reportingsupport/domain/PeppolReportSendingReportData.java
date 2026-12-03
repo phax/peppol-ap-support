@@ -31,6 +31,7 @@ import com.helger.base.string.StringHelper;
 import com.helger.base.tostring.ToStringGenerator;
 import com.helger.datetime.web.PDTWebDateHelper;
 import com.helger.peppol.reportingsupport.EPeppolReportType;
+import com.helger.peppol.reportingsupport.PeppolReportPayloadHelper;
 import com.helger.xml.microdom.IMicroElement;
 import com.helger.xml.microdom.MicroElement;
 
@@ -128,8 +129,29 @@ public class PeppolReportSendingReportData
     return m_sSendingReportContent;
   }
 
+  @NonNull
+  private IMicroElement _getAsMicroElement (@Nullable final String sNamespaceURI,
+                                            @NonNull @Nonempty final String sElementName,
+                                            final byte @Nullable [] aCompressed)
+  {
+    ValueEnforcer.notEmpty (sElementName, "ElementName");
+
+    final IMicroElement ret = new MicroElement (sNamespaceURI, sElementName);
+    ret.addElementNS (sNamespaceURI, "ReportType").addText (m_eReportType.getID ());
+    ret.addElementNS (sNamespaceURI, "ReportYear").addText (m_aReportPeriod.getYear ());
+    ret.addElementNS (sNamespaceURI, "ReportMonth").addText (m_aReportPeriod.getMonthValue ());
+    ret.addElementNS (sNamespaceURI, "ReportCreationDT")
+       .addText (PDTWebDateHelper.getAsStringXSD (m_aReportCreationDT));
+    final IMicroElement eSendingReport = ret.addElementNS (sNamespaceURI, "SendingReport");
+    eSendingReport.addText (PeppolReportPayloadHelper.getAsText (m_sSendingReportContent, aCompressed));
+    if (aCompressed != null)
+      eSendingReport.setAttribute (PeppolReportData.XML_ATTR_ENCODING,
+                                   PeppolReportPayloadHelper.getEncoding (aCompressed).getID ());
+    return ret;
+  }
+
   /**
-   * Get an XML element representation
+   * Get an XML element representation. The sending report content is contained as is.
    *
    * @param sNamespaceURI
    *        The XML namespace URI to use. May be <code>null</code>.
@@ -142,16 +164,34 @@ public class PeppolReportSendingReportData
   public IMicroElement getAsMicroElement (@Nullable final String sNamespaceURI,
                                           @NonNull @Nonempty final String sElementName)
   {
-    ValueEnforcer.notEmpty (sElementName, "ElementName");
+    return _getAsMicroElement (sNamespaceURI, sElementName, null);
+  }
 
-    final IMicroElement ret = new MicroElement (sNamespaceURI, sElementName);
-    ret.addElementNS (sNamespaceURI, "ReportType").addText (m_eReportType.getID ());
-    ret.addElementNS (sNamespaceURI, "ReportYear").addText (m_aReportPeriod.getYear ());
-    ret.addElementNS (sNamespaceURI, "ReportMonth").addText (m_aReportPeriod.getMonthValue ());
-    ret.addElementNS (sNamespaceURI, "ReportCreationDT")
-       .addText (PDTWebDateHelper.getAsStringXSD (m_aReportCreationDT));
-    ret.addElementNS (sNamespaceURI, "SendingReport").addText (m_sSendingReportContent);
-    return ret;
+  /**
+   * Get an XML element representation. If the UTF-8 representation of the sending report content
+   * reaches the compression threshold, it is contained GZip compressed and Base64 encoded, and the
+   * <code>SendingReport</code> element has the attribute <code>encoding="gzip"</code>.
+   *
+   * @param sNamespaceURI
+   *        The XML namespace URI to use. May be <code>null</code>.
+   * @param sElementName
+   *        The XML element name to use for response root element. May neither be <code>null</code>
+   *        nor empty.
+   * @param nCompressionThresholdBytes
+   *        The compression threshold in bytes. Must be &ge; 0.
+   * @return The XML element and never <code>null</code>.
+   * @since 3.0.0
+   */
+  @NonNull
+  public IMicroElement getAsMicroElement (@Nullable final String sNamespaceURI,
+                                          @NonNull @Nonempty final String sElementName,
+                                          final long nCompressionThresholdBytes)
+  {
+    return _getAsMicroElement (sNamespaceURI,
+                               sElementName,
+                               m_sSendingReportContent == null ? null
+                                                               : PeppolReportPayloadHelper.getCompressedIfNeeded (m_sSendingReportContent,
+                                                                                                                  nCompressionThresholdBytes));
   }
 
   @Override

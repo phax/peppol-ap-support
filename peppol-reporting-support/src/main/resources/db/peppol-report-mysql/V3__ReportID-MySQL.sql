@@ -18,3 +18,11 @@
 -- Add a generated primary key to identify single entries; existing rows get a value
 ALTER TABLE `peppol_report`         ADD COLUMN `id` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST;
 ALTER TABLE `peppol_sending_report` ADD COLUMN `id` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST;
+
+-- Change type from "mediumtext" (16MB) to "longtext" (4GB)
+ALTER TABLE `peppol_report`         MODIFY `report` LONGTEXT NOT NULL;
+ALTER TABLE `peppol_sending_report` MODIFY `sendingreport` LONGTEXT DEFAULT NULL;
+
+-- The encoding of the payload (see EPeppolReportPayloadEncoding); existing rows are not compressed
+ALTER TABLE `peppol_report`         ADD COLUMN `repencoding` VARCHAR(10) NOT NULL DEFAULT 'plain';
+ALTER TABLE `peppol_sending_report` ADD COLUMN `repencoding` VARCHAR(10) NOT NULL DEFAULT 'plain';

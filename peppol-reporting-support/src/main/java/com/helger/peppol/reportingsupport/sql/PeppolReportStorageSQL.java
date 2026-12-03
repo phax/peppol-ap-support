@@ -27,6 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.helger.base.enforce.ValueEnforcer;
+import com.helger.base.numeric.mutable.MutableBoolean;
 import com.helger.base.state.ESuccess;
 import com.helger.base.string.StringParser;
 import com.helger.base.wrapper.Wrapper;
@@ -37,9 +38,11 @@ import com.helger.db.jdbc.callback.ConstantPreparedStatementDataProvider;
 import com.helger.db.jdbc.executor.DBExecutor;
 import com.helger.db.jdbc.executor.DBExecutor.CountAndKey;
 import com.helger.db.jdbc.executor.DBResultRow;
+import com.helger.peppol.reportingsupport.EPeppolReportPayloadEncoding;
 import com.helger.peppol.reportingsupport.EPeppolReportType;
 import com.helger.peppol.reportingsupport.IPeppolReportStorage;
 import com.helger.peppol.reportingsupport.IPeppolReportStorageReader;
+import com.helger.peppol.reportingsupport.PeppolReportPayloadHelper;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
 import com.helger.peppol.reportingsupport.domain.PeppolReportInfo;
 import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportData;
@@ -47,7 +50,10 @@ import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportInfo;
 
 /**
  * Implementation of {@link IPeppolReportStorage} and {@link IPeppolReportStorageReader} for SQL
- * backend. The IDs used for reading are the values of the generated <code>id</code> columns.
+ * backend. The IDs used for reading are the values of the generated <code>id</code> columns.<br>
+ * Since v3.0.0 payloads reaching the compression threshold are stored GZip compressed and Base64
+ * encoded; the column <code>repencoding</code> contains the
+ * {@link EPeppolReportPayloadEncoding} ID of each entry.
  */
 public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolReportStorageReader
 {
@@ -55,6 +61,7 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
 
   private final Supplier <? extends PeppolReportDBExecutor> m_aDBExecutorSupplier;
   private final String m_sTableNamePrefix;
+  private long m_nCompressionThresholdBytes = PeppolReportPayloadHelper.DEFAULT_COMPRESSION_THRESHOLD_BYTES;
 
   /**
    * Constructor
@@ -114,6 +121,45 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
   }
 
   @Nullable
+  private static String _getDecodedPayload (@NonNull final DBResultRow aRow,
+                                            final int nPayloadIndex,
+                                            final int nEncodingIndex)
+  {
+    return PeppolReportPayloadHelper.getDecodedFromText (aRow.getAsString (nPayloadIndex),
+                                                         aRow.getAsString (nEncodingIndex));
+  }
+
+  /**
+   * Get the compression threshold in bytes.
+   *
+   * @return The compression threshold in bytes. Always &ge; 0.
+   * @since 3.0.0
+   */
+  public final long getCompressionThresholdBytes ()
+  {
+    return m_nCompressionThresholdBytes;
+  }
+
+  /**
+   * Set the compression threshold. Payloads with a UTF-8 representation of at least this number of
+   * bytes are stored GZip compressed. Defaults to
+   * {@link PeppolReportPayloadHelper#DEFAULT_COMPRESSION_THRESHOLD_BYTES}.
+   *
+   * @param nCompressionThresholdBytes
+   *        The compression threshold in bytes. Must be &ge; 0. 0 means that every payload is
+   *        compressed.
+   * @return this for chaining
+   * @since 3.0.0
+   */
+  @NonNull
+  public final PeppolReportStorageSQL setCompressionThresholdBytes (final long nCompressionThresholdBytes)
+  {
+    ValueEnforcer.isGE0 (nCompressionThresholdBytes, "CompressionThresholdBytes");
+    m_nCompressionThresholdBytes = nCompressionThresholdBytes;
+    return this;
+  }
+
+  @Nullable
   public String storePeppolReport (@NonNull final PeppolReportData aReportData)
   {
     ValueEnforcer.notNull (aReportData, "ReportData");
@@ -121,14 +167,16 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
     if (LOGGER.isDebugEnabled ())
       LOGGER.debug ("Trying to store Peppol Report in SQL DB");
 
+    final byte [] aCompressed = PeppolReportPayloadHelper.getCompressedIfNeeded (aReportData.getReportXMLString (),
+                                                                                  m_nCompressionThresholdBytes);
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
     final Wrapper <String> aID = new Wrapper <> ();
     final ESuccess eSuccess = aExecutor.performInTransaction (() -> {
       // Create new
       final CountAndKey aCAK = aExecutor.insertOrUpdateAndGetGeneratedKey ("INSERT INTO " +
                                                                            m_sTableNamePrefix +
-                                                                           "peppol_report (reptype, repyear, repmonth, repcreatedt, report, repvalid)" +
-                                                                           " VALUES (?, ?, ?, ?, ?, ?)",
+                                                                           "peppol_report (reptype, repyear, repmonth, repcreatedt, report, repencoding, repvalid)" +
+                                                                           " VALUES (?, ?, ?, ?, ?, ?, ?)",
                                                                            new ConstantPreparedStatementDataProvider (DBValueHelper.getTrimmedToLength (aReportData.getReportType ()
                                                                                                                                                                    .getID (),
                                                                                                                                                         EPeppolReportType.MAX_LEN_ID),
@@ -137,7 +185,10 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
                                                                                                                       Integer.valueOf (aReportData.getReportPeriod ()
                                                                                                                                                   .getMonthValue ()),
                                                                                                                       DBValueHelper.toTimestamp (PDTFactory.getWithMillisOnly (aReportData.getReportCreationDT ())),
-                                                                                                                      aReportData.getReportXMLString (),
+                                                                                                                      PeppolReportPayloadHelper.getAsText (aReportData.getReportXMLString (),
+                                                                                                                                                           aCompressed),
+                                                                                                                      PeppolReportPayloadHelper.getEncoding (aCompressed)
+                                                                                                                                               .getID (),
                                                                                                                       Boolean.valueOf (aReportData.isReportValid ())),
                                                                            "id",
                                                                            null);
@@ -163,14 +214,18 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
     if (LOGGER.isDebugEnabled ())
       LOGGER.debug ("Trying to store Peppol Report Sending Report in SQL DB");
 
+    final String sContent = aSendingReportData.getSendingReportContent ();
+    final byte [] aCompressed = sContent == null ? null
+                                                 : PeppolReportPayloadHelper.getCompressedIfNeeded (sContent,
+                                                                                                    m_nCompressionThresholdBytes);
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
     final Wrapper <String> aID = new Wrapper <> ();
     final ESuccess eSuccess = aExecutor.performInTransaction (() -> {
       // Create new
       final CountAndKey aCAK = aExecutor.insertOrUpdateAndGetGeneratedKey ("INSERT INTO " +
                                                                            m_sTableNamePrefix +
-                                                                           "peppol_sending_report (reptype, repyear, repmonth, repcreatedt, sendingreport)" +
-                                                                           " VALUES (?, ?, ?, ?, ?)",
+                                                                           "peppol_sending_report (reptype, repyear, repmonth, repcreatedt, sendingreport, repencoding)" +
+                                                                           " VALUES (?, ?, ?, ?, ?, ?)",
                                                                            new ConstantPreparedStatementDataProvider (DBValueHelper.getTrimmedToLength (aSendingReportData.getReportType ()
                                                                                                                                                                           .getID (),
                                                                                                                                                         EPeppolReportType.MAX_LEN_ID),
@@ -179,7 +234,10 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
                                                                                                                       Integer.valueOf (aSendingReportData.getReportPeriod ()
                                                                                                                                                          .getMonthValue ()),
                                                                                                                       DBValueHelper.toTimestamp (PDTFactory.getWithMillisOnly (aSendingReportData.getReportCreationDT ())),
-                                                                                                                      aSendingReportData.getSendingReportContent ()),
+                                                                                                                      PeppolReportPayloadHelper.getAsText (sContent,
+                                                                                                                                                           aCompressed),
+                                                                                                                      PeppolReportPayloadHelper.getEncoding (aCompressed)
+                                                                                                                                               .getID ()),
                                                                            "id",
                                                                            null);
       aID.set (_getInsertedID (aCAK));
@@ -235,7 +293,8 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
     ValueEnforcer.notNull (aConsumer, "Consumer");
 
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
-    final ESuccess eSuccess = aExecutor.queryAll ("SELECT id, repcreatedt, report, repvalid FROM " +
+    final MutableBoolean aDecodingFailed = new MutableBoolean (false);
+    final ESuccess eSuccess = aExecutor.queryAll ("SELECT id, repcreatedt, report, repencoding, repvalid FROM " +
                                                   m_sTableNamePrefix +
                                                   "peppol_report" +
                                                   " WHERE reptype=? AND repyear=? AND repmonth=?" +
@@ -243,15 +302,29 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
                                                   new ConstantPreparedStatementDataProvider (eReportType.getID (),
                                                                         Integer.valueOf (aReportPeriod.getYear ()),
                                                                         Integer.valueOf (aReportPeriod.getMonthValue ())),
-                                                  aRow -> aConsumer.accept (aRow.getAsString (0),
-                                                                            new PeppolReportData (eReportType,
-                                                                                                  aReportPeriod,
-                                                                                                  aRow.getAsLocalDateTime (1),
-                                                                                                  aRow.getAsString (2),
-                                                                                                  aRow.getAsBoolean (3))));
+                                                  aRow -> {
+                                                    final String sReportXML = _getDecodedPayload (aRow, 2, 3);
+                                                    if (sReportXML == null)
+                                                      aDecodingFailed.set (true);
+                                                    else
+                                                      aConsumer.accept (aRow.getAsString (0),
+                                                                        new PeppolReportData (eReportType,
+                                                                                              aReportPeriod,
+                                                                                              aRow.getAsLocalDateTime (1),
+                                                                                              sReportXML,
+                                                                                              aRow.getAsBoolean (4)));
+                                                  });
     if (eSuccess.isFailure ())
+    {
       LOGGER.error ("Failed to read Peppol Reports from SQL DB");
-    return eSuccess;
+      return eSuccess;
+    }
+    if (aDecodingFailed.booleanValue ())
+    {
+      LOGGER.error ("At least one Peppol Report could not be decoded and was skipped");
+      return ESuccess.FAILURE;
+    }
+    return ESuccess.SUCCESS;
   }
 
   @Nullable
@@ -262,7 +335,7 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
       return null;
 
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
-    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT reptype, repyear, repmonth, repcreatedt, report, repvalid FROM " +
+    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT reptype, repyear, repmonth, repcreatedt, report, repencoding, repvalid FROM " +
                                                                  m_sTableNamePrefix +
                                                                  "peppol_report" +
                                                                  " WHERE id=?",
@@ -284,11 +357,18 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
       return null;
     }
 
+    final String sReportXML = _getDecodedPayload (aRow, 4, 5);
+    if (sReportXML == null)
+    {
+      LOGGER.error ("The payload of Peppol Report '" + sID + "' could not be decoded");
+      return null;
+    }
+
     return new PeppolReportData (eReportType,
                                  _getReportPeriod (aRow, 1, 2),
                                  aRow.getAsLocalDateTime (3),
-                                 aRow.getAsString (4),
-                                 aRow.getAsBoolean (5));
+                                 sReportXML,
+                                 aRow.getAsBoolean (6));
   }
 
   @NonNull
@@ -330,7 +410,8 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
     ValueEnforcer.notNull (aConsumer, "Consumer");
 
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
-    final ESuccess eSuccess = aExecutor.queryAll ("SELECT id, repcreatedt, sendingreport FROM " +
+    final MutableBoolean aDecodingFailed = new MutableBoolean (false);
+    final ESuccess eSuccess = aExecutor.queryAll ("SELECT id, repcreatedt, sendingreport, repencoding FROM " +
                                                   m_sTableNamePrefix +
                                                   "peppol_sending_report" +
                                                   " WHERE reptype=? AND repyear=? AND repmonth=?" +
@@ -338,14 +419,28 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
                                                   new ConstantPreparedStatementDataProvider (eReportType.getID (),
                                                                         Integer.valueOf (aReportPeriod.getYear ()),
                                                                         Integer.valueOf (aReportPeriod.getMonthValue ())),
-                                                  aRow -> aConsumer.accept (aRow.getAsString (0),
-                                                                            new PeppolReportSendingReportData (eReportType,
-                                                                                                               aReportPeriod,
-                                                                                                               aRow.getAsLocalDateTime (1),
-                                                                                                               aRow.getAsString (2))));
+                                                  aRow -> {
+                                                    final String sContent = _getDecodedPayload (aRow, 2, 3);
+                                                    if (sContent == null && aRow.getValue (2) != null)
+                                                      aDecodingFailed.set (true);
+                                                    else
+                                                      aConsumer.accept (aRow.getAsString (0),
+                                                                        new PeppolReportSendingReportData (eReportType,
+                                                                                                           aReportPeriod,
+                                                                                                           aRow.getAsLocalDateTime (1),
+                                                                                                           sContent));
+                                                  });
     if (eSuccess.isFailure ())
+    {
       LOGGER.error ("Failed to read Peppol Report Sending Reports from SQL DB");
-    return eSuccess;
+      return eSuccess;
+    }
+    if (aDecodingFailed.booleanValue ())
+    {
+      LOGGER.error ("At least one Peppol Report Sending Report could not be decoded and was skipped");
+      return ESuccess.FAILURE;
+    }
+    return ESuccess.SUCCESS;
   }
 
   @Nullable
@@ -356,7 +451,7 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
       return null;
 
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
-    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT reptype, repyear, repmonth, repcreatedt, sendingreport FROM " +
+    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT reptype, repyear, repmonth, repcreatedt, sendingreport, repencoding FROM " +
                                                                  m_sTableNamePrefix +
                                                                  "peppol_sending_report" +
                                                                  " WHERE id=?",
@@ -382,9 +477,16 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
       return null;
     }
 
+    final String sContent = _getDecodedPayload (aRow, 4, 5);
+    if (sContent == null && aRow.getValue (4) != null)
+    {
+      LOGGER.error ("The payload of Peppol Report Sending Report '" + sID + "' could not be decoded");
+      return null;
+    }
+
     return new PeppolReportSendingReportData (eReportType,
                                               _getReportPeriod (aRow, 1, 2),
                                               aRow.getAsLocalDateTime (3),
-                                              aRow.getAsString (4));
+                                              sContent);
   }
 }

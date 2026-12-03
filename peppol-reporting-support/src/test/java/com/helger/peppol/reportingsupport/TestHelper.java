@@ -22,8 +22,10 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.Random;
 
 import org.jspecify.annotations.NonNull;
 
@@ -39,8 +41,62 @@ import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportInfo;
 
 public final class TestHelper
 {
+  /** The size every storage must accept: 100 MB */
+  public static final int LARGE_PAYLOAD_CHARS = 100 * 1024 * 1024;
+  /** The period used for the large reports */
+  public static final YearMonth LARGE_PERIOD = YearMonth.of (2020, 2);
+
   private TestHelper ()
   {}
+
+  /**
+   * Create a TSR like report that is about as repetitive as a real one.
+   *
+   * @param nMinChars
+   *        The minimum number of chars.
+   * @return The report. Never <code>null</code>.
+   */
+  @NonNull
+  public static String createLargeReport (final int nMinChars)
+  {
+    final StringBuilder aSB = new StringBuilder (nMinChars + 1024);
+    aSB.append ("<TransactionStatisticsReport xmlns=\"urn:fdc:peppol:transaction-statistics-report:1.0\">");
+    int i = 0;
+    while (aSB.length () < nMinChars)
+    {
+      aSB.append ("<Subtotal type=\"PerSP-DT-PR-CC\"><Key metaSchemeID=\"SP\" schemeID=\"CertSubjectCN\">POP")
+         .append (StringHelper.getLeadingZero (i % 500, 6))
+         .append ("</Key><Key metaSchemeID=\"DT\" schemeID=\"busdox-docid-qns\">urn:oasis:names:specification:ubl:schema:xsd:Invoice-2::Invoice##urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0::2.1</Key>")
+         .append ("<Key metaSchemeID=\"PR\" schemeID=\"cenbii-procid-ubl\">urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</Key><Key metaSchemeID=\"CC\" schemeID=\"EndUserCountry\">C")
+         .append (i % 20)
+         .append ("</Key><Incoming>")
+         .append (i % 9973)
+         .append ("</Incoming><Outgoing>")
+         .append (i % 7919)
+         .append ("</Outgoing></Subtotal>");
+      i++;
+    }
+    aSB.append ("</TransactionStatisticsReport>");
+    return aSB.toString ();
+  }
+
+  /**
+   * Create a payload that cannot be compressed well.
+   *
+   * @param nChars
+   *        The number of chars.
+   * @return The payload. Never <code>null</code>.
+   */
+  @NonNull
+  public static String createIncompressiblePayload (final int nChars)
+  {
+    final String sAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    final Random aRandom = new SecureRandom ();
+    final char [] aChars = new char [nChars];
+    for (int i = 0; i < nChars; ++i)
+      aChars[i] = sAlphabet.charAt (aRandom.nextInt (sAlphabet.length ()));
+    return new String (aChars);
+  }
 
   @NonNull
   private static PeppolReportInfo _findReport (@NonNull final ICommonsList <PeppolReportInfo> aList,
@@ -216,6 +272,40 @@ public final class TestHelper
 
       if (aStorage instanceof final IPeppolReportStorageReader aReader)
         _runReaderCases (aReader, e, aPeriod, aNow, sLargeReport);
+    }
+  }
+
+  /**
+   * Store and read back a report and a sending report of 100 MB each. Only the stored entries are
+   * read back, so that the runtime does not depend on the entries of earlier test runs.
+   *
+   * @param aStorage
+   *        The storage to use. May not be <code>null</code>.
+   */
+  public static void runLargeCases (@NonNull final IPeppolReportStorage aStorage)
+  {
+    final LocalDateTime aNow = PDTFactory.getCurrentLocalDateTimeMillisOnly ();
+    final String sLargePayload = createLargeReport (LARGE_PAYLOAD_CHARS);
+
+    final PeppolReportData aReportData = new PeppolReportData (EPeppolReportType.TSR_V10,
+                                                               LARGE_PERIOD,
+                                                               aNow,
+                                                               sLargePayload,
+                                                               true);
+    final String sReportID = aStorage.storePeppolReport (aReportData);
+    assertTrue (StringHelper.isNotEmpty (sReportID));
+
+    final PeppolReportSendingReportData aSendingReportData = new PeppolReportSendingReportData (EPeppolReportType.TSR_V10,
+                                                                                               LARGE_PERIOD,
+                                                                                               aNow,
+                                                                                               sLargePayload);
+    final String sSendingReportID = aStorage.storePeppolReportingSendingReport (aSendingReportData);
+    assertTrue (StringHelper.isNotEmpty (sSendingReportID));
+
+    if (aStorage instanceof final IPeppolReportStorageReader aReader)
+    {
+      assertEquals (aReportData, aReader.getPeppolReport (sReportID));
+      assertEquals (aSendingReportData, aReader.getPeppolReportingSendingReport (sSendingReportID));
     }
   }
 

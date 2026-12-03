@@ -23,9 +23,11 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import org.bson.BSONException;
 import org.bson.BsonValue;
 import org.bson.Document;
 import org.bson.conversions.Bson;
+import org.bson.types.Binary;
 import org.bson.types.ObjectId;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -34,11 +36,14 @@ import org.slf4j.LoggerFactory;
 
 import com.helger.annotation.Nonempty;
 import com.helger.base.enforce.ValueEnforcer;
+import com.helger.base.numeric.mutable.MutableBoolean;
 import com.helger.base.state.ESuccess;
 import com.helger.peppol.reporting.backend.mongodb.MongoClientWrapper;
+import com.helger.peppol.reportingsupport.EPeppolReportPayloadEncoding;
 import com.helger.peppol.reportingsupport.EPeppolReportType;
 import com.helger.peppol.reportingsupport.IPeppolReportStorage;
 import com.helger.peppol.reportingsupport.IPeppolReportStorageReader;
+import com.helger.peppol.reportingsupport.PeppolReportPayloadHelper;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
 import com.helger.peppol.reportingsupport.domain.PeppolReportInfo;
 import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportData;
@@ -52,7 +57,10 @@ import com.mongodb.client.result.InsertOneResult;
 
 /**
  * Implementation of {@link IPeppolReportStorage} and {@link IPeppolReportStorageReader} for MongoDB
- * backend. The IDs used for reading are the hex representations of the MongoDB object IDs.
+ * backend. The IDs used for reading are the hex representations of the MongoDB object IDs.<br>
+ * Since v3.0.0 payloads reaching the compression threshold are stored GZip compressed as BSON
+ * binary; the field {@link #BSON_PAYLOAD_ENCODING} contains the
+ * {@link EPeppolReportPayloadEncoding} ID of each entry.
  */
 public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppolReportStorageReader
 {
@@ -64,7 +72,7 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
   /**
    * BSON field object ID
    *
-   * @since 2.6.0
+   * @since 3.0.0
    */
   public static final String BSON_ID = "_id";
   /** BSON field report type */
@@ -77,6 +85,12 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
   public static final String BSON_CREATION_DT = "creationdt";
   /** BSON field report payload */
   public static final String BSON_PAYLOAD = "payload";
+  /**
+   * BSON field report payload encoding. If it is missing, the payload is not compressed.
+   *
+   * @since 3.0.0
+   */
+  public static final String BSON_PAYLOAD_ENCODING = "payloadencoding";
   /** BSON field report validity */
   public static final String BSON_PAYLOAD_VALID = "payloadvalid";
 
@@ -85,6 +99,7 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
   private final Supplier <? extends MongoClientWrapper> m_aMongoClientSupplier;
   private String m_sCollectionNamePeppolReports;
   private String m_sCollectionNamePeppolReportingSendingReports;
+  private long m_nCompressionThresholdBytes = PeppolReportPayloadHelper.DEFAULT_COMPRESSION_THRESHOLD_BYTES;
 
   /**
    * Constructor
@@ -139,6 +154,85 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
   private static YearMonth _getReportPeriod (@NonNull final Document aDoc)
   {
     return YearMonth.of (aDoc.getInteger (BSON_YEAR).intValue (), aDoc.getInteger (BSON_MONTH).intValue ());
+  }
+
+  /**
+   * Get the decoded payload of a document.
+   *
+   * @param aDoc
+   *        The document to read. May not be <code>null</code>.
+   * @return <code>null</code> if no payload is present or if it cannot be decoded.
+   */
+  @Nullable
+  private static String _getDecodedPayload (@NonNull final Document aDoc)
+  {
+    final Object aPayload = aDoc.get (BSON_PAYLOAD);
+    if (aPayload == null)
+      return null;
+
+    final String sEncodingID = aDoc.getString (BSON_PAYLOAD_ENCODING);
+    final EPeppolReportPayloadEncoding eEncoding = sEncodingID == null ? EPeppolReportPayloadEncoding.PLAIN
+                                                                       : EPeppolReportPayloadEncoding.getFromIDOrNull (sEncodingID);
+    if (eEncoding == EPeppolReportPayloadEncoding.PLAIN && aPayload instanceof final String sPayload)
+      return sPayload;
+    if (eEncoding == EPeppolReportPayloadEncoding.GZIP && aPayload instanceof final Binary aBinary)
+      return PeppolReportPayloadHelper.getDecompressed (aBinary.getData ());
+
+    LOGGER.error ("The payload of type " +
+                  aPayload.getClass ().getName () +
+                  " with encoding '" +
+                  sEncodingID +
+                  "' is not supported");
+    return null;
+  }
+
+  /**
+   * Add the payload and its encoding to a document.
+   *
+   * @param aDoc
+   *        The document to extend. May not be <code>null</code>.
+   * @param sPayload
+   *        The payload to add. May not be <code>null</code>.
+   * @param nCompressionThresholdBytes
+   *        The compression threshold in bytes. Must be &ge; 0.
+   */
+  private static void _appendPayload (@NonNull final Document aDoc,
+                                      @NonNull final String sPayload,
+                                      final long nCompressionThresholdBytes)
+  {
+    final byte [] aCompressed = PeppolReportPayloadHelper.getCompressedIfNeeded (sPayload, nCompressionThresholdBytes);
+    aDoc.append (BSON_PAYLOAD, aCompressed == null ? sPayload : new Binary (aCompressed))
+        .append (BSON_PAYLOAD_ENCODING, PeppolReportPayloadHelper.getEncoding (aCompressed).getID ());
+  }
+
+  /**
+   * Get the compression threshold in bytes.
+   *
+   * @return The compression threshold in bytes. Always &ge; 0.
+   * @since 3.0.0
+   */
+  public final long getCompressionThresholdBytes ()
+  {
+    return m_nCompressionThresholdBytes;
+  }
+
+  /**
+   * Set the compression threshold. Payloads with a UTF-8 representation of at least this number of
+   * bytes are stored GZip compressed. Defaults to
+   * {@link PeppolReportPayloadHelper#DEFAULT_COMPRESSION_THRESHOLD_BYTES}.
+   *
+   * @param nCompressionThresholdBytes
+   *        The compression threshold in bytes. Must be &ge; 0. 0 means that every payload is
+   *        compressed.
+   * @return this for chaining
+   * @since 3.0.0
+   */
+  @NonNull
+  public final PeppolReportStorageMongoDB setCompressionThresholdBytes (final long nCompressionThresholdBytes)
+  {
+    ValueEnforcer.isGE0 (nCompressionThresholdBytes, "CompressionThresholdBytes");
+    m_nCompressionThresholdBytes = nCompressionThresholdBytes;
+    return this;
   }
 
   /**
@@ -211,18 +305,22 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
    *
    * @param aReportData
    *        Object to convert. May not be <code>null</code>.
+   * @param nCompressionThresholdBytes
+   *        The compression threshold in bytes. Must be &ge; 0.
    * @return The MongoDB document and never <code>null</code>.
    */
   @NonNull
-  static Document toBson (@NonNull final PeppolReportData aReportData)
+  static Document toBson (@NonNull final PeppolReportData aReportData, final long nCompressionThresholdBytes)
   {
-    return new Document ().append (BSON_REPORT_TYPE, aReportData.getReportType ().getID ())
-                          .append (BSON_YEAR, Integer.valueOf (aReportData.getReportPeriod ().getYear ()))
-                          .append (BSON_MONTH, Integer.valueOf (aReportData.getReportPeriod ().getMonthValue ()))
-                          .append (BSON_CREATION_DT,
-                                   TypeConverter.convert (aReportData.getReportCreationDT (), Date.class))
-                          .append (BSON_PAYLOAD, aReportData.getReportXMLString ())
-                          .append (BSON_PAYLOAD_VALID, Boolean.valueOf (aReportData.isReportValid ()));
+    final Document ret = new Document ().append (BSON_REPORT_TYPE, aReportData.getReportType ().getID ())
+                                        .append (BSON_YEAR, Integer.valueOf (aReportData.getReportPeriod ().getYear ()))
+                                        .append (BSON_MONTH,
+                                                 Integer.valueOf (aReportData.getReportPeriod ().getMonthValue ()))
+                                        .append (BSON_CREATION_DT,
+                                                 TypeConverter.convert (aReportData.getReportCreationDT (), Date.class));
+    _appendPayload (ret, aReportData.getReportXMLString (), nCompressionThresholdBytes);
+    ret.append (BSON_PAYLOAD_VALID, Boolean.valueOf (aReportData.isReportValid ()));
+    return ret;
   }
 
   /**
@@ -261,7 +359,7 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     }
 
     // Create MongoDB document
-    final Document aBson = toBson (aReportData);
+    final Document aBson = toBson (aReportData, m_nCompressionThresholdBytes);
 
     // Write to collection
     final InsertOneResult aResult;
@@ -272,6 +370,15 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     catch (final MongoException ex)
     {
       LOGGER.error ("Failed to insert into Peppol Reports MongoDB Collection", ex);
+      return null;
+    }
+    catch (final BSONException ex)
+    {
+      // E.g. if the document exceeds the maximum BSON document size of 16MB
+      LOGGER.error ("Failed to insert into Peppol Reports MongoDB Collection - the document could not be serialised. The report XML has " +
+                    aReportData.getReportXMLString ().length () +
+                    " chars",
+                    ex);
       return null;
     }
 
@@ -286,10 +393,13 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
    *
    * @param aSendingReportData
    *        Object to convert. May not be <code>null</code>.
+   * @param nCompressionThresholdBytes
+   *        The compression threshold in bytes. Must be &ge; 0.
    * @return The MongoDB document and never <code>null</code>.
    */
   @NonNull
-  static Document toBson (@NonNull final PeppolReportSendingReportData aSendingReportData)
+  static Document toBson (@NonNull final PeppolReportSendingReportData aSendingReportData,
+                          final long nCompressionThresholdBytes)
   {
     final Document ret = new Document ().append (BSON_REPORT_TYPE, aSendingReportData.getReportType ().getID ())
                                         .append (BSON_YEAR,
@@ -301,7 +411,7 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
                                                  TypeConverter.convert (aSendingReportData.getReportCreationDT (),
                                                                         Date.class));
     if (aSendingReportData.hasSendingReportContent ())
-      ret.append (BSON_PAYLOAD, aSendingReportData.getSendingReportContent ());
+      _appendPayload (ret, aSendingReportData.getSendingReportContent (), nCompressionThresholdBytes);
     return ret;
   }
 
@@ -323,7 +433,7 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     }
 
     // Create MongoDB document
-    final Document aBson = toBson (aSendingReportData);
+    final Document aBson = toBson (aSendingReportData, m_nCompressionThresholdBytes);
 
     // Write to collection
     final InsertOneResult aResult;
@@ -334,6 +444,13 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     catch (final MongoException ex)
     {
       LOGGER.error ("Failed to insert into Peppol Reporting Sending Reports MongoDB Collection", ex);
+      return null;
+    }
+    catch (final BSONException ex)
+    {
+      // E.g. if the document exceeds the maximum BSON document size of 16MB
+      LOGGER.error ("Failed to insert into Peppol Reporting Sending Reports MongoDB Collection - the document could not be serialised",
+                    ex);
       return null;
     }
 
@@ -391,22 +508,33 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     if (aMongoDBClient == null)
       return ESuccess.FAILURE;
 
+    final MutableBoolean aDecodingFailed = new MutableBoolean (false);
     try
     {
       aMongoDBClient.getCollection (m_sCollectionNamePeppolReports)
                     .find (_getFilter (aReportPeriod, eReportType))
                     .sort (_getSortNewestFirst ())
-                    .forEach (aDoc -> aConsumer.accept (aDoc.getObjectId (BSON_ID).toHexString (),
-                                                        new PeppolReportData (eReportType,
-                                                                              aReportPeriod,
-                                                                              _getCreationDT (aDoc),
-                                                                              aDoc.getString (BSON_PAYLOAD),
-                                                                              aDoc.getBoolean (BSON_PAYLOAD_VALID,
-                                                                                               false))));
+                    .forEach (aDoc -> {
+                      final String sReportXML = _getDecodedPayload (aDoc);
+                      if (sReportXML == null)
+                        aDecodingFailed.set (true);
+                      else
+                        aConsumer.accept (aDoc.getObjectId (BSON_ID).toHexString (),
+                                          new PeppolReportData (eReportType,
+                                                                aReportPeriod,
+                                                                _getCreationDT (aDoc),
+                                                                sReportXML,
+                                                                aDoc.getBoolean (BSON_PAYLOAD_VALID, false)));
+                    });
     }
     catch (final MongoException ex)
     {
       LOGGER.error ("Failed to read from Peppol Reports MongoDB Collection", ex);
+      return ESuccess.FAILURE;
+    }
+    if (aDecodingFailed.booleanValue ())
+    {
+      LOGGER.error ("At least one Peppol Report could not be decoded and was skipped");
       return ESuccess.FAILURE;
     }
     return ESuccess.SUCCESS;
@@ -447,10 +575,17 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
       return null;
     }
 
+    final String sReportXML = _getDecodedPayload (aDoc);
+    if (sReportXML == null)
+    {
+      LOGGER.error ("The payload of Peppol Report '" + sID + "' could not be decoded");
+      return null;
+    }
+
     return new PeppolReportData (eReportType,
                                  _getReportPeriod (aDoc),
                                  _getCreationDT (aDoc),
-                                 aDoc.getString (BSON_PAYLOAD),
+                                 sReportXML,
                                  aDoc.getBoolean (BSON_PAYLOAD_VALID, false));
   }
 
@@ -501,20 +636,32 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     if (aMongoDBClient == null)
       return ESuccess.FAILURE;
 
+    final MutableBoolean aDecodingFailed = new MutableBoolean (false);
     try
     {
       aMongoDBClient.getCollection (m_sCollectionNamePeppolReportingSendingReports)
                     .find (_getFilter (aReportPeriod, eReportType))
                     .sort (_getSortNewestFirst ())
-                    .forEach (aDoc -> aConsumer.accept (aDoc.getObjectId (BSON_ID).toHexString (),
-                                                        new PeppolReportSendingReportData (eReportType,
-                                                                                           aReportPeriod,
-                                                                                           _getCreationDT (aDoc),
-                                                                                           aDoc.getString (BSON_PAYLOAD))));
+                    .forEach (aDoc -> {
+                      final String sContent = _getDecodedPayload (aDoc);
+                      if (sContent == null && aDoc.containsKey (BSON_PAYLOAD))
+                        aDecodingFailed.set (true);
+                      else
+                        aConsumer.accept (aDoc.getObjectId (BSON_ID).toHexString (),
+                                          new PeppolReportSendingReportData (eReportType,
+                                                                             aReportPeriod,
+                                                                             _getCreationDT (aDoc),
+                                                                             sContent));
+                    });
     }
     catch (final MongoException ex)
     {
       LOGGER.error ("Failed to read from Peppol Reporting Sending Reports MongoDB Collection", ex);
+      return ESuccess.FAILURE;
+    }
+    if (aDecodingFailed.booleanValue ())
+    {
+      LOGGER.error ("At least one Peppol Reporting Sending Report could not be decoded and was skipped");
       return ESuccess.FAILURE;
     }
     return ESuccess.SUCCESS;
@@ -557,9 +704,13 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
       return null;
     }
 
-    return new PeppolReportSendingReportData (eReportType,
-                                              _getReportPeriod (aDoc),
-                                              _getCreationDT (aDoc),
-                                              aDoc.getString (BSON_PAYLOAD));
+    final String sContent = _getDecodedPayload (aDoc);
+    if (sContent == null && aDoc.containsKey (BSON_PAYLOAD))
+    {
+      LOGGER.error ("The payload of Peppol Reporting Sending Report '" + sID + "' could not be decoded");
+      return null;
+    }
+
+    return new PeppolReportSendingReportData (eReportType, _getReportPeriod (aDoc), _getCreationDT (aDoc), sContent);
   }
 }

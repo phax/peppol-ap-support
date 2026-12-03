@@ -34,7 +34,7 @@ import com.helger.peppol.reportingsupport.EPeppolReportType;
  * Used to list the stored reports.
  *
  * @author Philip Helger
- * @since 2.6.0
+ * @since 3.0.0
  */
 @Immutable
 public class PeppolReportInfo implements IHasID <String>

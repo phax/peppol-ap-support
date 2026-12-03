@@ -41,7 +41,7 @@ import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportInfo;
  * some entries.
  *
  * @author Philip Helger
- * @since 2.6.0
+ * @since 3.0.0
  */
 public interface IPeppolReportStorageReader
 {

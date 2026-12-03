@@ -37,7 +37,7 @@ public interface IPeppolReportStorage
    * @return The storage specific ID of the new entry (the same ID as used by
    *         {@link IPeppolReportStorageReader}) if the data was stored, <code>null</code> if storing
    *         failed (e.g. because the backend is not reachable). Storage errors are reported via the
-   *         return value and not via exceptions. Before v2.6.0 an <code>ESuccess</code> was
+   *         return value and not via exceptions. Before v3.0.0 an <code>ESuccess</code> was
    *         returned.
    */
   @Nullable
@@ -51,7 +51,7 @@ public interface IPeppolReportStorage
    * @return The storage specific ID of the new entry (the same ID as used by
    *         {@link IPeppolReportStorageReader}) if the data was stored, <code>null</code> if storing
    *         failed (e.g. because the backend is not reachable). Storage errors are reported via the
-   *         return value and not via exceptions. Before v2.6.0 an <code>ESuccess</code> was
+   *         return value and not via exceptions. Before v3.0.0 an <code>ESuccess</code> was
    *         returned.
    */
   @Nullable

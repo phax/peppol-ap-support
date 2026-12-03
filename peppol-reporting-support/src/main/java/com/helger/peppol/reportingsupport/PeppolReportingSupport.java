@@ -226,7 +226,7 @@ public final class PeppolReportingSupport
    * @param aTSRStringConsumer
    *        The consumer to be invoked on the serialized report. May not be <code>null</code>.
    * @return The result with the outcome and the storage specific ID of the stored report. Never
-   *         <code>null</code>. Before v2.6.0 an {@link ESuccess} was returned.
+   *         <code>null</code>. Before v3.0.0 an {@link ESuccess} was returned.
    */
   @NonNull
   public PeppolReportStoringResult validateAndStorePeppolTSR10 (@NonNull final TransactionStatisticsReportType aTSR,
@@ -324,7 +324,7 @@ public final class PeppolReportingSupport
    * @param aEUSRStringConsumer
    *        The consumer to be invoked on the serialized report. May not be <code>null</code>.
    * @return The result with the outcome and the storage specific ID of the stored report. Never
-   *         <code>null</code>. Before v2.6.0 an {@link ESuccess} was returned.
+   *         <code>null</code>. Before v3.0.0 an {@link ESuccess} was returned.
    */
   @NonNull
   public PeppolReportStoringResult validateAndStorePeppolEUSR11 (@NonNull final EndUserStatisticsReportType aEUSR,
@@ -430,7 +430,7 @@ public final class PeppolReportingSupport
    *        The callback interface that performs the actual Peppol sending and returns a sending
    *        report.
    * @return The result with the outcome and the storage specific ID of the stored sending report.
-   *         Never <code>null</code>. Before v2.6.0 an {@link ESuccess} was returned.
+   *         Never <code>null</code>. Before v3.0.0 an {@link ESuccess} was returned.
    */
   @NonNull
   public PeppolReportSendingResult sendPeppolReport (@NonNull final YearMonth aYearMonth,

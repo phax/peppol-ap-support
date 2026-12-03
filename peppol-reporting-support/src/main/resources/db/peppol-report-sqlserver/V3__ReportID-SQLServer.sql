@@ -18,3 +18,7 @@
 -- Add a generated primary key to identify single entries; existing rows get a value
 ALTER TABLE peppol_report         ADD id bigint IDENTITY(1,1) NOT NULL CONSTRAINT peppol_report_pk PRIMARY KEY;
 ALTER TABLE peppol_sending_report ADD id bigint IDENTITY(1,1) NOT NULL CONSTRAINT peppol_sending_report_pk PRIMARY KEY;
+
+-- The encoding of the payload (see EPeppolReportPayloadEncoding); existing rows are not compressed
+ALTER TABLE peppol_report         ADD repencoding varchar(10) NOT NULL CONSTRAINT peppol_report_repencoding_df DEFAULT 'plain';
+ALTER TABLE peppol_sending_report ADD repencoding varchar(10) NOT NULL CONSTRAINT peppol_sending_report_repencoding_df DEFAULT 'plain';

@@ -17,6 +17,7 @@
 package com.helger.peppol.reportingsupport.file;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -25,15 +26,21 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 
+import org.jspecify.annotations.NonNull;
 import org.junit.Test;
 
 import com.helger.collection.commons.ICommonsList;
+import com.helger.datetime.helper.PDTFactory;
 import com.helger.io.file.FileOperations;
 import com.helger.io.file.SimpleFileIO;
+import com.helger.peppol.reportingsupport.EPeppolReportPayloadEncoding;
 import com.helger.peppol.reportingsupport.EPeppolReportType;
 import com.helger.peppol.reportingsupport.TestHelper;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
 import com.helger.peppol.reportingsupport.domain.PeppolReportInfo;
+import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportData;
+import com.helger.xml.microdom.IMicroDocument;
+import com.helger.xml.microdom.serialize.MicroReader;
 
 /**
  * Test class for class {@link PeppolReportStorageFileXML}.
@@ -50,13 +57,71 @@ public final class PeppolReportStorageFileTest
     TestHelper.runCases (aStorage);
   }
 
+  private static String _getStoredEncoding (@NonNull final File aBaseDir,
+                                            @NonNull final String sID,
+                                            @NonNull final String sElementName)
+  {
+    final IMicroDocument aDoc = MicroReader.readMicroXML (new File (aBaseDir, sID));
+    assertNotNull (aDoc);
+    return aDoc.getDocumentElement ()
+               .getFirstChildElement (sElementName)
+               .getAttributeValue (PeppolReportData.XML_ATTR_ENCODING);
+  }
+
+  @Test
+  public void testLargeAndCompression ()
+  {
+    final File aBaseDir = new File ("target/large-reports/");
+    FileOperations.deleteDirRecursiveIfExisting (aBaseDir);
+
+    final PeppolReportStorageFileXML aStorage = new PeppolReportStorageFileXML (aBaseDir,
+                                                                                IPeppolReportStorageFilenameProvider.DEFAULT);
+    TestHelper.runLargeCases (aStorage);
+
+    // Below the default threshold
+    final LocalDateTime aNow = PDTFactory.getCurrentLocalDateTimeMillisOnly ();
+    final PeppolReportData aReport = new PeppolReportData (EPeppolReportType.EUSR_V11,
+                                                           TestHelper.LARGE_PERIOD,
+                                                           aNow,
+                                                           "<SmallReport />",
+                                                           true);
+    final PeppolReportSendingReportData aSendingReport = new PeppolReportSendingReportData (EPeppolReportType.EUSR_V11,
+                                                                                           TestHelper.LARGE_PERIOD,
+                                                                                           aNow,
+                                                                                           "<SmallSendingReport />");
+    String sID = aStorage.storePeppolReport (aReport);
+    assertNull (_getStoredEncoding (aBaseDir, sID, "ReportXML"));
+    assertEquals (aReport, aStorage.getPeppolReport (sID));
+    sID = aStorage.storePeppolReportingSendingReport (aSendingReport);
+    assertNull (_getStoredEncoding (aBaseDir, sID, "SendingReport"));
+    assertEquals (aSendingReport, aStorage.getPeppolReportingSendingReport (sID));
+
+    // Always compress - use a different creation time to get a different filename
+    aStorage.setCompressionThresholdBytes (0);
+    final PeppolReportData aReport2 = new PeppolReportData (EPeppolReportType.EUSR_V11,
+                                                            TestHelper.LARGE_PERIOD,
+                                                            aNow.plusSeconds (1),
+                                                            "<SmallReport />",
+                                                            true);
+    final PeppolReportSendingReportData aSendingReport2 = new PeppolReportSendingReportData (EPeppolReportType.EUSR_V11,
+                                                                                            TestHelper.LARGE_PERIOD,
+                                                                                            aNow.plusSeconds (1),
+                                                                                            "<SmallSendingReport />");
+    sID = aStorage.storePeppolReport (aReport2);
+    assertEquals (EPeppolReportPayloadEncoding.GZIP.getID (), _getStoredEncoding (aBaseDir, sID, "ReportXML"));
+    assertEquals (aReport2, aStorage.getPeppolReport (sID));
+    sID = aStorage.storePeppolReportingSendingReport (aSendingReport2);
+    assertEquals (EPeppolReportPayloadEncoding.GZIP.getID (), _getStoredEncoding (aBaseDir, sID, "SendingReport"));
+    assertEquals (aSendingReport2, aStorage.getPeppolReportingSendingReport (sID));
+  }
+
   @Test
   public void testReadLegacyFormat ()
   {
     final File aBaseDir = new File ("target/legacy-reports/");
     FileOperations.deleteDirRecursiveIfExisting (aBaseDir);
 
-    // Files written before v2.6.0 contain the month as a second "ReportType" element
+    // Files written before v3.0.0 contain the month as a second "ReportType" element
     final String sID = "2020/03/tsr10-legacy-" + PeppolReportStorageFileXML.FILENAME_SUFFIX_PEPPOL_REPORT;
     final String sXML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
                         "<PeppolReportData>\n" +
