@@ -153,7 +153,7 @@ public class PeppolReportData
     final IMicroElement ret = new MicroElement (sNamespaceURI, sElementName);
     ret.addElementNS (sNamespaceURI, "ReportType").addText (m_eReportType.getID ());
     ret.addElementNS (sNamespaceURI, "ReportYear").addText (m_aReportPeriod.getYear ());
-    ret.addElementNS (sNamespaceURI, "ReportType").addText (m_aReportPeriod.getMonthValue ());
+    ret.addElementNS (sNamespaceURI, "ReportMonth").addText (m_aReportPeriod.getMonthValue ());
     ret.addElementNS (sNamespaceURI, "ReportCreationDT")
        .addText (PDTWebDateHelper.getAsStringXSD (m_aReportCreationDT));
 

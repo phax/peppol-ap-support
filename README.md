@@ -112,6 +112,7 @@ Note: prior to v2.4.2 there was no dedicated BOM and `peppol-ap-support-parent-p
 # News and noteworthy
 
 v2.6.0 - work in progress
+* Fixed the XML representation of `PeppolReportData` and `PeppolReportSendingReportData` (used by `PeppolReportStorageFileXML`): the report month is now written as `ReportMonth` instead of a second `ReportType` element. See [#6](https://github.com/phax/peppol-ap-support/issues/6)
 
 v2.5.0 - 2026-11-28
 * Updated to peppol-reporting 5.0.0
