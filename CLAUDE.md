@@ -9,7 +9,7 @@ Peppol AP Support is a Java utility library for Peppol Access Point implementati
 Maven modules:
 - **peppol-ap-support-bom** — Bill of Materials with the managed versions of all artifacts of this project; keep it in sync when adding a module
 - **peppol-ap-support** — Business Card cache (`BusinessCardCache`), document type support caches (`MLRSupportCache`, `MLSSupportCache`)
-- **peppol-reporting-support** — Validation, storage, and sending of Peppol TSR/EUSR reports with pluggable backends via `IPeppolReportStorage`: file-based XML (`file/`), MongoDB (`mongodb/`), SQL with Flyway migrations (`sql/`)
+- **peppol-reporting-support** — Validation, storage, reading and sending of Peppol TSR/EUSR reports with pluggable backends via `IPeppolReportStorage` / `IPeppolReportStorageReader`: file-based XML (`file/`), MongoDB (`mongodb/`), SQL with Flyway migrations (`sql/`)
 
 ## Build Commands
 
@@ -41,7 +41,7 @@ Tests require MongoDB 6.0, PostgreSQL, and MySQL 8.0. Use the provided `unittest
 
 ### peppol-reporting-support storage backends
 
-All backends implement `IPeppolReportStorage`. The SQL backend uses Flyway for schema management with DDL scripts in `src/main/resources/db/peppol-report-postgresql/` and `src/main/resources/db/peppol-report-mysql/`. SQL configuration is properties-driven (see README for `peppol.report.jdbc.*` and `peppol.report.flyway.*` properties).
+All backends implement `IPeppolReportStorage` (write) and `IPeppolReportStorageReader` (list per period and report type, read one by an opaque backend specific ID: SQL `id` column, MongoDB `_id` hex, file path relative to the base directory). Storage failures are reported as `ESuccess.FAILURE` / `null`, never as exceptions. The SQL backend uses Flyway for schema management with DDL scripts in `src/main/resources/db/peppol-report-<dbtype>/` (postgresql, mysql, sqlserver, db2, oracle); a schema change needs a new migration for every database type. SQL configuration is properties-driven (see README for `peppol.report.jdbc.*` and `peppol.report.flyway.*` properties).
 
 ### Key dependencies
 

@@ -16,6 +16,10 @@
  */
 package com.helger.peppol.reportingsupport;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.time.LocalDateTime;
@@ -25,20 +29,111 @@ import org.jspecify.annotations.NonNull;
 
 import com.helger.base.state.ESuccess;
 import com.helger.base.string.StringHelper;
+import com.helger.collection.commons.ICommonsList;
 import com.helger.datetime.helper.PDTFactory;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
+import com.helger.peppol.reportingsupport.domain.PeppolReportInfo;
 import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportData;
+import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportInfo;
 
 public final class TestHelper
 {
   private TestHelper ()
   {}
 
+  @NonNull
+  private static PeppolReportInfo _findReport (@NonNull final ICommonsList <PeppolReportInfo> aList,
+                                               @NonNull final LocalDateTime aCreationDT)
+  {
+    final PeppolReportInfo ret = aList.findFirst (x -> x.getReportCreationDT ().equals (aCreationDT));
+    assertNotNull ("No report created at " + aCreationDT + " in " + aList, ret);
+    return ret;
+  }
+
+  @NonNull
+  private static PeppolReportSendingReportInfo _findSendingReport (@NonNull final ICommonsList <PeppolReportSendingReportInfo> aList,
+                                                                   @NonNull final LocalDateTime aCreationDT)
+  {
+    final PeppolReportSendingReportInfo ret = aList.findFirst (x -> x.getReportCreationDT ().equals (aCreationDT));
+    assertNotNull ("No sending report created at " + aCreationDT + " in " + aList, ret);
+    return ret;
+  }
+
+  private static void _runReaderCases (@NonNull final IPeppolReportStorageReader aReader,
+                                       @NonNull final EPeppolReportType eReportType,
+                                       @NonNull final YearMonth aPeriod,
+                                       @NonNull final LocalDateTime aNow,
+                                       @NonNull final String sLargeReport)
+  {
+    // Reports of the period
+    final ICommonsList <PeppolReportInfo> aReports = aReader.getAllPeppolReports (aPeriod, eReportType);
+    assertNotNull (aReports);
+    assertTrue (aReports.size () >= 3);
+    for (int i = 1; i < aReports.size (); ++i)
+      assertFalse ("Not newest first: " + aReports,
+                   aReports.get (i).getReportCreationDT ().isAfter (aReports.get (i - 1).getReportCreationDT ()));
+    for (final PeppolReportInfo aInfo : aReports)
+    {
+      assertEquals (eReportType, aInfo.getReportType ());
+      assertEquals (aPeriod, aInfo.getReportPeriod ());
+    }
+
+    PeppolReportInfo aInfo = _findReport (aReports, aNow);
+    assertTrue (aInfo.isReportValid ());
+    assertEquals (new PeppolReportData (eReportType, aPeriod, aNow, "<DummyReport />", true),
+                  aReader.getPeppolReport (aInfo.getID ()));
+
+    aInfo = _findReport (aReports, aNow.plusSeconds (1));
+    assertFalse (aInfo.isReportValid ());
+    assertEquals (new PeppolReportData (eReportType, aPeriod, aNow.plusSeconds (1), "<InvalidReport />", false),
+                  aReader.getPeppolReport (aInfo.getID ()));
+
+    aInfo = _findReport (aReports, aNow.plusSeconds (2));
+    assertEquals (new PeppolReportData (eReportType, aPeriod, aNow.plusSeconds (2), sLargeReport, true),
+                  aReader.getPeppolReport (aInfo.getID ()));
+
+    // Reports of the old period
+    final YearMonth aOldPeriod = YearMonth.of (2020, 1);
+    aInfo = _findReport (aReader.getAllPeppolReports (aOldPeriod, eReportType), aNow.plusSeconds (3));
+    assertEquals (new PeppolReportData (eReportType, aOldPeriod, aNow.plusSeconds (3), "<OldReport />", true),
+                  aReader.getPeppolReport (aInfo.getID ()));
+
+    // Sending reports
+    final ICommonsList <PeppolReportSendingReportInfo> aSendingReports = aReader.getAllPeppolReportingSendingReports (aPeriod,
+                                                                                                                       eReportType);
+    assertNotNull (aSendingReports);
+    assertTrue (aSendingReports.size () >= 2);
+    for (int i = 1; i < aSendingReports.size (); ++i)
+      assertFalse ("Not newest first: " + aSendingReports,
+                   aSendingReports.get (i)
+                                  .getReportCreationDT ()
+                                  .isAfter (aSendingReports.get (i - 1).getReportCreationDT ()));
+
+    PeppolReportSendingReportInfo aSendingInfo = _findSendingReport (aSendingReports, aNow);
+    assertTrue (aSendingInfo.hasSendingReportContent ());
+    assertEquals (new PeppolReportSendingReportData (eReportType, aPeriod, aNow, "<DummySendingReport />"),
+                  aReader.getPeppolReportingSendingReport (aSendingInfo.getID ()));
+
+    aSendingInfo = _findSendingReport (aSendingReports, aNow.plusSeconds (1));
+    assertFalse (aSendingInfo.hasSendingReportContent ());
+    assertEquals (new PeppolReportSendingReportData (eReportType, aPeriod, aNow.plusSeconds (1), null),
+                  aReader.getPeppolReportingSendingReport (aSendingInfo.getID ()));
+
+    // Invalid IDs
+    assertNull (aReader.getPeppolReport (null));
+    assertNull (aReader.getPeppolReport (""));
+    assertNull (aReader.getPeppolReport ("does-not-exist"));
+    assertNull (aReader.getPeppolReport ("../pom.xml"));
+    assertNull (aReader.getPeppolReportingSendingReport (null));
+    assertNull (aReader.getPeppolReportingSendingReport ("does-not-exist"));
+  }
+
   public static void runCases (@NonNull final IPeppolReportStorage aStorage)
   {
     for (final EPeppolReportType e : EPeppolReportType.values ())
     {
-      final LocalDateTime aNow = PDTFactory.getCurrentLocalDateTime ();
+      // Storages keep millisecond precision only
+      final LocalDateTime aNow = PDTFactory.getCurrentLocalDateTimeMillisOnly ();
       final YearMonth aPeriod = YearMonth.now ().minusMonths (1);
 
       // Test with valid report
@@ -84,6 +179,9 @@ public final class TestHelper
                                                                                                 aNow.plusSeconds (1),
                                                                                                 null));
       assertTrue (eSuccess.isSuccess ());
+
+      if (aStorage instanceof final IPeppolReportStorageReader aReader)
+        _runReaderCases (aReader, e, aPeriod, aNow, sLargeReport);
     }
   }
 

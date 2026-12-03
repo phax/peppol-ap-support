@@ -16,27 +16,38 @@
  */
 package com.helger.peppol.reportingsupport.sql;
 
+import java.time.YearMonth;
 import java.util.function.Supplier;
 
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.helger.annotation.style.ReturnsMutableCopy;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.base.state.ESuccess;
+import com.helger.base.string.StringParser;
+import com.helger.collection.commons.CommonsArrayList;
+import com.helger.collection.commons.ICommonsList;
 import com.helger.datetime.helper.PDTFactory;
 import com.helger.db.api.helper.DBValueHelper;
 import com.helger.db.jdbc.callback.ConstantPreparedStatementDataProvider;
 import com.helger.db.jdbc.executor.DBExecutor;
+import com.helger.db.jdbc.executor.DBResultRow;
 import com.helger.peppol.reportingsupport.EPeppolReportType;
 import com.helger.peppol.reportingsupport.IPeppolReportStorage;
+import com.helger.peppol.reportingsupport.IPeppolReportStorageReader;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
+import com.helger.peppol.reportingsupport.domain.PeppolReportInfo;
 import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportData;
+import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportInfo;
 
 /**
- * Implementation of {@link IPeppolReportStorage} for SQL backend.
+ * Implementation of {@link IPeppolReportStorage} and {@link IPeppolReportStorageReader} for SQL
+ * backend. The IDs used for reading are the values of the generated <code>id</code> columns.
  */
-public class PeppolReportStorageSQL implements IPeppolReportStorage
+public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolReportStorageReader
 {
   private static final Logger LOGGER = LoggerFactory.getLogger (PeppolReportStorageSQL.class);
 
@@ -59,6 +70,26 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage
 
     m_aDBExecutorSupplier = aDBExecutorSupplier;
     m_sTableNamePrefix = sTableNamePrefix;
+  }
+
+  /**
+   * Parse a storage ID into the numeric SQL ID.
+   *
+   * @param sID
+   *        The ID to parse. May be <code>null</code>.
+   * @return A value &le; 0 if the ID is invalid.
+   */
+  private static long _parseID (@Nullable final String sID)
+  {
+    return StringParser.parseLong (sID, -1);
+  }
+
+  @NonNull
+  private static YearMonth _getReportPeriod (@NonNull final DBResultRow aRow,
+                                             final int nYearIndex,
+                                             final int nMonthIndex)
+  {
+    return YearMonth.of (aRow.getAsInt (nYearIndex), aRow.getAsInt (nMonthIndex));
   }
 
   @NonNull
@@ -138,5 +169,149 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage
       LOGGER.debug ("Successfully stored Peppol Report Sending Report in SQL DB");
 
     return ESuccess.SUCCESS;
+  }
+
+  @Nullable
+  @ReturnsMutableCopy
+  public ICommonsList <PeppolReportInfo> getAllPeppolReports (@NonNull final YearMonth aReportPeriod,
+                                                              @NonNull final EPeppolReportType eReportType)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+
+    final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
+    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT id, repcreatedt, repvalid FROM " +
+                                                                 m_sTableNamePrefix +
+                                                                 "peppol_report" +
+                                                                 " WHERE reptype=? AND repyear=? AND repmonth=?" +
+                                                                 " ORDER BY repcreatedt DESC, id DESC",
+                                                                 new ConstantPreparedStatementDataProvider (eReportType.getID (),
+                                                                                                            Integer.valueOf (aReportPeriod.getYear ()),
+                                                                                                            Integer.valueOf (aReportPeriod.getMonthValue ())));
+    if (aRows == null)
+    {
+      LOGGER.error ("Failed to read Peppol Reports from SQL DB");
+      return null;
+    }
+
+    final ICommonsList <PeppolReportInfo> ret = new CommonsArrayList <> (aRows.size ());
+    for (final DBResultRow aRow : aRows)
+      ret.add (new PeppolReportInfo (aRow.getAsString (0),
+                                     eReportType,
+                                     aReportPeriod,
+                                     aRow.getAsLocalDateTime (1),
+                                     aRow.getAsBoolean (2)));
+    return ret;
+  }
+
+  @Nullable
+  public PeppolReportData getPeppolReport (@Nullable final String sID)
+  {
+    final long nID = _parseID (sID);
+    if (nID <= 0)
+      return null;
+
+    final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
+    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT reptype, repyear, repmonth, repcreatedt, report, repvalid FROM " +
+                                                                 m_sTableNamePrefix +
+                                                                 "peppol_report" +
+                                                                 " WHERE id=?",
+                                                                 new ConstantPreparedStatementDataProvider (Long.valueOf (nID)));
+    if (aRows == null)
+    {
+      LOGGER.error ("Failed to read Peppol Report '" + sID + "' from SQL DB");
+      return null;
+    }
+
+    final DBResultRow aRow = aRows.getFirstOrNull ();
+    if (aRow == null)
+      return null;
+
+    final EPeppolReportType eReportType = EPeppolReportType.getFromIDOrNull (aRow.getAsString (0));
+    if (eReportType == null)
+    {
+      LOGGER.error ("Peppol Report '" + sID + "' has the unsupported report type '" + aRow.getAsString (0) + "'");
+      return null;
+    }
+
+    return new PeppolReportData (eReportType,
+                                 _getReportPeriod (aRow, 1, 2),
+                                 aRow.getAsLocalDateTime (3),
+                                 aRow.getAsString (4),
+                                 aRow.getAsBoolean (5));
+  }
+
+  @Nullable
+  @ReturnsMutableCopy
+  public ICommonsList <PeppolReportSendingReportInfo> getAllPeppolReportingSendingReports (@NonNull final YearMonth aReportPeriod,
+                                                                                           @NonNull final EPeppolReportType eReportType)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+
+    final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
+    // Don't select the content itself - just check if it is present
+    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT id, repcreatedt, CASE WHEN sendingreport IS NULL THEN 0 ELSE 1 END FROM " +
+                                                                 m_sTableNamePrefix +
+                                                                 "peppol_sending_report" +
+                                                                 " WHERE reptype=? AND repyear=? AND repmonth=?" +
+                                                                 " ORDER BY repcreatedt DESC, id DESC",
+                                                                 new ConstantPreparedStatementDataProvider (eReportType.getID (),
+                                                                                                            Integer.valueOf (aReportPeriod.getYear ()),
+                                                                                                            Integer.valueOf (aReportPeriod.getMonthValue ())));
+    if (aRows == null)
+    {
+      LOGGER.error ("Failed to read Peppol Report Sending Reports from SQL DB");
+      return null;
+    }
+
+    final ICommonsList <PeppolReportSendingReportInfo> ret = new CommonsArrayList <> (aRows.size ());
+    for (final DBResultRow aRow : aRows)
+      ret.add (new PeppolReportSendingReportInfo (aRow.getAsString (0),
+                                                  eReportType,
+                                                  aReportPeriod,
+                                                  aRow.getAsLocalDateTime (1),
+                                                  aRow.getAsInt (2) != 0));
+    return ret;
+  }
+
+  @Nullable
+  public PeppolReportSendingReportData getPeppolReportingSendingReport (@Nullable final String sID)
+  {
+    final long nID = _parseID (sID);
+    if (nID <= 0)
+      return null;
+
+    final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
+    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT reptype, repyear, repmonth, repcreatedt, sendingreport FROM " +
+                                                                 m_sTableNamePrefix +
+                                                                 "peppol_sending_report" +
+                                                                 " WHERE id=?",
+                                                                 new ConstantPreparedStatementDataProvider (Long.valueOf (nID)));
+    if (aRows == null)
+    {
+      LOGGER.error ("Failed to read Peppol Report Sending Report '" + sID + "' from SQL DB");
+      return null;
+    }
+
+    final DBResultRow aRow = aRows.getFirstOrNull ();
+    if (aRow == null)
+      return null;
+
+    final EPeppolReportType eReportType = EPeppolReportType.getFromIDOrNull (aRow.getAsString (0));
+    if (eReportType == null)
+    {
+      LOGGER.error ("Peppol Report Sending Report '" +
+                    sID +
+                    "' has the unsupported report type '" +
+                    aRow.getAsString (0) +
+                    "'");
+      return null;
+    }
+
+    return new PeppolReportSendingReportData (eReportType,
+                                              _getReportPeriod (aRow, 1, 2),
+                                              aRow.getAsLocalDateTime (3),
+                                              aRow.getAsString (4));
   }
 }

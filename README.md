@@ -31,10 +31,15 @@ The Peppol Reporting support library offers simple ways to validate, store and s
 It support different backends based on the `IPeppolReportStorage` interface.
 Custom forms of this interface may be created and used.
 
+Since v2.6.0 all contained backends also implement the `IPeppolReportStorageReader` interface to read the stored data back.
+It lists the reports and the sending reports per period and report type (newest first) and reads a single one by its ID.
+The IDs are backend specific and must be treated as opaque strings.
+
 ## MongoDB backend
 
 Allows to store data in collections `peppol-reports` and `peppol-reporting-sending-reports`.
 You may either use the same database as you use for Peppol Reporting (see the [peppol-reporting](https://github.com/phax/peppol-reporting) project) or define explicit parameters.
+The IDs used for reading are the hex representations of the MongoDB `_id` values.
 
 ## SQL backend
 
@@ -62,6 +67,8 @@ For Peppol Report storage SQL backend supports the following configuration prope
 Database change management is done with the Open Source version of Flyway.
 All the Flyway DDL scripts are available in the folder https://github.com/phax/peppol-ap-support/tree/main/peppol-reporting-support/src/main/resources/db
 
+Since v2.6.0 the tables `peppol_report` and `peppol_sending_report` have a generated primary key column `id` (Flyway migration `V3`), which is used as the ID for reading.
+
 It can be configured as followed:
 * **`peppol.report.flyway.enabled`**: `true` if Flyway should be enabled, `false` if not. Defaults to `true`.
 * **`peppol.report.flyway.jdbc.url`** (optional): allows a specific JDBC URL for usage with Flyway. If none is provided, the value of `peppol.report.jdbc.url` is used instead.
@@ -77,6 +84,8 @@ It can be configured as followed:
 
 Allows to store Peppol Reports as well as Peppol Reporting Sending reports on disk, in a customizable folder structure.
 All information are stored in a custom XML format. 
+The IDs used for reading are the file paths relative to the base directory.
+Reading parses all files below the base directory, so the file backend is meant for small amounts of data only.
 
 # Maven usage
 
@@ -114,6 +123,9 @@ Note: prior to v2.4.2 there was no dedicated BOM and `peppol-ap-support-parent-p
 v2.6.0 - work in progress
 * Fixed the XML representation of `PeppolReportData` and `PeppolReportSendingReportData` (used by `PeppolReportStorageFileXML`): the report month is now written as `ReportMonth` instead of a second `ReportType` element. See [#6](https://github.com/phax/peppol-ap-support/issues/6)
 * `PeppolReportStorageSQL` and `PeppolReportStorageMongoDB` now return `ESuccess.FAILURE` instead of throwing an `IllegalStateException` if storing fails. `PeppolReportStorageMongoDB` also converts a `MongoException` on insert into `ESuccess.FAILURE`. See [#7](https://github.com/phax/peppol-ap-support/issues/7)
+* Added the new interface `IPeppolReportStorageReader` to list and read the stored Peppol Reports and Sending Reports. It is implemented by `PeppolReportStorageSQL`, `PeppolReportStorageMongoDB` and `PeppolReportStorageFileXML`. See [#5](https://github.com/phax/peppol-ap-support/issues/5)
+* Added the new domain classes `PeppolReportInfo` and `PeppolReportSendingReportInfo` with the metadata of a stored entry
+* (SQL) Added the Flyway migration `V3` for all database types that adds the generated primary key column `id` to the tables `peppol_report` and `peppol_sending_report`. Existing rows get a value assigned
 
 v2.5.0 - 2026-11-28
 * Updated to peppol-reporting 5.0.0

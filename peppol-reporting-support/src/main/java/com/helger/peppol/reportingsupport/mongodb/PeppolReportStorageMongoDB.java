@@ -16,34 +16,56 @@
  */
 package com.helger.peppol.reportingsupport.mongodb;
 
+import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.Date;
 import java.util.function.Supplier;
 
 import org.bson.Document;
+import org.bson.conversions.Bson;
+import org.bson.types.ObjectId;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.helger.annotation.Nonempty;
+import com.helger.annotation.style.ReturnsMutableCopy;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.base.state.ESuccess;
+import com.helger.collection.commons.CommonsArrayList;
+import com.helger.collection.commons.ICommonsList;
 import com.helger.peppol.reporting.backend.mongodb.MongoClientWrapper;
+import com.helger.peppol.reportingsupport.EPeppolReportType;
 import com.helger.peppol.reportingsupport.IPeppolReportStorage;
+import com.helger.peppol.reportingsupport.IPeppolReportStorageReader;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
+import com.helger.peppol.reportingsupport.domain.PeppolReportInfo;
 import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportData;
+import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportInfo;
 import com.helger.typeconvert.impl.TypeConverter;
 import com.mongodb.MongoException;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.Projections;
+import com.mongodb.client.model.Sorts;
 
 /**
- * Implementation of {@link IPeppolReportStorage} for MongoDB backend.
+ * Implementation of {@link IPeppolReportStorage} and {@link IPeppolReportStorageReader} for MongoDB
+ * backend. The IDs used for reading are the hex representations of the MongoDB object IDs.
  */
-public class PeppolReportStorageMongoDB implements IPeppolReportStorage
+public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppolReportStorageReader
 {
   /** Default collection name */
   public static final String DEFAULT_COLLECTION_NAME_PEPPOL_REPORTS = "peppol-reports";
   /** Default collection name */
   public static final String DEFAULT_COLLECTION_NAME_PEPPOL_REPORTING_SENDING_REPORTS = "peppol-reporting-sending-reports";
 
+  /**
+   * BSON field object ID
+   *
+   * @since 2.6.0
+   */
+  public static final String BSON_ID = "_id";
   /** BSON field report type */
   public static final String BSON_REPORT_TYPE = "reporttype";
   /** BSON field report year */
@@ -75,6 +97,47 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage
     m_aMongoClientSupplier = aMongoClientSupplier;
     m_sCollectionNamePeppolReports = DEFAULT_COLLECTION_NAME_PEPPOL_REPORTS;
     m_sCollectionNamePeppolReportingSendingReports = DEFAULT_COLLECTION_NAME_PEPPOL_REPORTING_SENDING_REPORTS;
+  }
+
+  @Nullable
+  private MongoClientWrapper _getReadableClient ()
+  {
+    final MongoClientWrapper aMongoDBClient = m_aMongoClientSupplier.get ();
+    if (aMongoDBClient == null)
+      LOGGER.error ("Failed to init MongoDB client - cannot read Peppol Reports");
+    return aMongoDBClient;
+  }
+
+  @Nullable
+  private static ObjectId _parseID (@Nullable final String sID)
+  {
+    return sID != null && ObjectId.isValid (sID) ? new ObjectId (sID) : null;
+  }
+
+  @NonNull
+  private static Bson _getFilter (@NonNull final YearMonth aReportPeriod, @NonNull final EPeppolReportType eReportType)
+  {
+    return Filters.and (Filters.eq (BSON_REPORT_TYPE, eReportType.getID ()),
+                        Filters.eq (BSON_YEAR, Integer.valueOf (aReportPeriod.getYear ())),
+                        Filters.eq (BSON_MONTH, Integer.valueOf (aReportPeriod.getMonthValue ())));
+  }
+
+  @NonNull
+  private static Bson _getSortNewestFirst ()
+  {
+    return Sorts.descending (BSON_CREATION_DT, BSON_ID);
+  }
+
+  @Nullable
+  private static LocalDateTime _getCreationDT (@NonNull final Document aDoc)
+  {
+    return TypeConverter.convert (aDoc.getDate (BSON_CREATION_DT), LocalDateTime.class);
+  }
+
+  @NonNull
+  private static YearMonth _getReportPeriod (@NonNull final Document aDoc)
+  {
+    return YearMonth.of (aDoc.getInteger (BSON_YEAR).intValue (), aDoc.getInteger (BSON_MONTH).intValue ());
   }
 
   /**
@@ -261,5 +324,159 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage
     }
 
     return ESuccess.SUCCESS;
+  }
+
+  @Nullable
+  @ReturnsMutableCopy
+  public ICommonsList <PeppolReportInfo> getAllPeppolReports (@NonNull final YearMonth aReportPeriod,
+                                                              @NonNull final EPeppolReportType eReportType)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+
+    final MongoClientWrapper aMongoDBClient = _getReadableClient ();
+    if (aMongoDBClient == null)
+      return null;
+
+    final ICommonsList <PeppolReportInfo> ret = new CommonsArrayList <> ();
+    try
+    {
+      // Don't read the payload itself
+      aMongoDBClient.getCollection (m_sCollectionNamePeppolReports)
+                    .find (_getFilter (aReportPeriod, eReportType))
+                    .projection (Projections.exclude (BSON_PAYLOAD))
+                    .sort (_getSortNewestFirst ())
+                    .forEach (aDoc -> ret.add (new PeppolReportInfo (aDoc.getObjectId (BSON_ID).toHexString (),
+                                                                     eReportType,
+                                                                     aReportPeriod,
+                                                                     _getCreationDT (aDoc),
+                                                                     aDoc.getBoolean (BSON_PAYLOAD_VALID,
+                                                                                      false))));
+    }
+    catch (final MongoException ex)
+    {
+      LOGGER.error ("Failed to read from Peppol Reports MongoDB Collection", ex);
+      return null;
+    }
+    return ret;
+  }
+
+  @Nullable
+  public PeppolReportData getPeppolReport (@Nullable final String sID)
+  {
+    final ObjectId aID = _parseID (sID);
+    if (aID == null)
+      return null;
+
+    final MongoClientWrapper aMongoDBClient = _getReadableClient ();
+    if (aMongoDBClient == null)
+      return null;
+
+    final Document aDoc;
+    try
+    {
+      aDoc = aMongoDBClient.getCollection (m_sCollectionNamePeppolReports).find (Filters.eq (BSON_ID, aID)).first ();
+    }
+    catch (final MongoException ex)
+    {
+      LOGGER.error ("Failed to read Peppol Report '" + sID + "' from MongoDB Collection", ex);
+      return null;
+    }
+    if (aDoc == null)
+      return null;
+
+    final EPeppolReportType eReportType = EPeppolReportType.getFromIDOrNull (aDoc.getString (BSON_REPORT_TYPE));
+    if (eReportType == null)
+    {
+      LOGGER.error ("Peppol Report '" +
+                    sID +
+                    "' has the unsupported report type '" +
+                    aDoc.getString (BSON_REPORT_TYPE) +
+                    "'");
+      return null;
+    }
+
+    return new PeppolReportData (eReportType,
+                                 _getReportPeriod (aDoc),
+                                 _getCreationDT (aDoc),
+                                 aDoc.getString (BSON_PAYLOAD),
+                                 aDoc.getBoolean (BSON_PAYLOAD_VALID, false));
+  }
+
+  @Nullable
+  @ReturnsMutableCopy
+  public ICommonsList <PeppolReportSendingReportInfo> getAllPeppolReportingSendingReports (@NonNull final YearMonth aReportPeriod,
+                                                                                           @NonNull final EPeppolReportType eReportType)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+
+    final MongoClientWrapper aMongoDBClient = _getReadableClient ();
+    if (aMongoDBClient == null)
+      return null;
+
+    final ICommonsList <PeppolReportSendingReportInfo> ret = new CommonsArrayList <> ();
+    try
+    {
+      // The payload is only written if it is not empty
+      aMongoDBClient.getCollection (m_sCollectionNamePeppolReportingSendingReports)
+                    .find (_getFilter (aReportPeriod, eReportType))
+                    .sort (_getSortNewestFirst ())
+                    .forEach (aDoc -> ret.add (new PeppolReportSendingReportInfo (aDoc.getObjectId (BSON_ID)
+                                                                                      .toHexString (),
+                                                                                  eReportType,
+                                                                                  aReportPeriod,
+                                                                                  _getCreationDT (aDoc),
+                                                                                  aDoc.containsKey (BSON_PAYLOAD))));
+    }
+    catch (final MongoException ex)
+    {
+      LOGGER.error ("Failed to read from Peppol Reporting Sending Reports MongoDB Collection", ex);
+      return null;
+    }
+    return ret;
+  }
+
+  @Nullable
+  public PeppolReportSendingReportData getPeppolReportingSendingReport (@Nullable final String sID)
+  {
+    final ObjectId aID = _parseID (sID);
+    if (aID == null)
+      return null;
+
+    final MongoClientWrapper aMongoDBClient = _getReadableClient ();
+    if (aMongoDBClient == null)
+      return null;
+
+    final Document aDoc;
+    try
+    {
+      aDoc = aMongoDBClient.getCollection (m_sCollectionNamePeppolReportingSendingReports)
+                           .find (Filters.eq (BSON_ID, aID))
+                           .first ();
+    }
+    catch (final MongoException ex)
+    {
+      LOGGER.error ("Failed to read Peppol Reporting Sending Report '" + sID + "' from MongoDB Collection", ex);
+      return null;
+    }
+    if (aDoc == null)
+      return null;
+
+    final EPeppolReportType eReportType = EPeppolReportType.getFromIDOrNull (aDoc.getString (BSON_REPORT_TYPE));
+    if (eReportType == null)
+    {
+      LOGGER.error ("Peppol Reporting Sending Report '" +
+                    sID +
+                    "' has the unsupported report type '" +
+                    aDoc.getString (BSON_REPORT_TYPE) +
+                    "'");
+      return null;
+    }
+
+    return new PeppolReportSendingReportData (eReportType,
+                                              _getReportPeriod (aDoc),
+                                              _getCreationDT (aDoc),
+                                              aDoc.getString (BSON_PAYLOAD));
   }
 }
