@@ -34,7 +34,9 @@ public interface IPeppolReportStorage
    *
    * @param aReportData
    *        The report data. May not be <code>null</code>.
-   * @return Never <code>null</code>.
+   * @return {@link ESuccess#SUCCESS} if the data was stored, {@link ESuccess#FAILURE} if storing
+   *         failed (e.g. because the backend is not reachable). Storage errors are reported via the
+   *         return value and not via exceptions. Never <code>null</code>.
    */
   @NonNull
   ESuccess storePeppolReport (@NonNull PeppolReportData aReportData);
@@ -44,7 +46,9 @@ public interface IPeppolReportStorage
    *
    * @param aSendingReportData
    *        The sending report data. May not be <code>null</code>.
-   * @return Never <code>null</code>.
+   * @return {@link ESuccess#SUCCESS} if the data was stored, {@link ESuccess#FAILURE} if storing
+   *         failed (e.g. because the backend is not reachable). Storage errors are reported via the
+   *         return value and not via exceptions. Never <code>null</code>.
    */
   @NonNull
   ESuccess storePeppolReportingSendingReport (@NonNull PeppolReportSendingReportData aSendingReportData);

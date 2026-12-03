@@ -90,7 +90,10 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage
         throw new IllegalStateException ("Failed to create new SQL DB entry (" + nCreated + ")");
     });
     if (eSuccess.isFailure ())
-      throw new IllegalStateException ("Failed to insert Peppol Report into SQL DB");
+    {
+      LOGGER.error ("Failed to insert Peppol Report into SQL DB");
+      return ESuccess.FAILURE;
+    }
 
     if (LOGGER.isDebugEnabled ())
       LOGGER.debug ("Successfully stored Peppol Report in SQL DB");
@@ -126,7 +129,10 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage
         throw new IllegalStateException ("Failed to create new SQL DB entry (" + nCreated + ")");
     });
     if (eSuccess.isFailure ())
-      throw new IllegalStateException ("Failed to insert Peppol Report Sending Report into SQL DB");
+    {
+      LOGGER.error ("Failed to insert Peppol Report Sending Report into SQL DB");
+      return ESuccess.FAILURE;
+    }
 
     if (LOGGER.isDebugEnabled ())
       LOGGER.debug ("Successfully stored Peppol Report Sending Report in SQL DB");

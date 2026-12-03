@@ -32,6 +32,7 @@ import com.helger.peppol.reportingsupport.IPeppolReportStorage;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
 import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportData;
 import com.helger.typeconvert.impl.TypeConverter;
+import com.mongodb.MongoException;
 
 /**
  * Implementation of {@link IPeppolReportStorage} for MongoDB backend.
@@ -181,8 +182,19 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage
     final Document aBson = toBson (aReportData);
 
     // Write to collection
-    if (!aMongoDBClient.getCollection (m_sCollectionNamePeppolReports).insertOne (aBson).wasAcknowledged ())
-      throw new IllegalStateException ("Failed to insert into Peppol Reports MongoDB Collection");
+    try
+    {
+      if (!aMongoDBClient.getCollection (m_sCollectionNamePeppolReports).insertOne (aBson).wasAcknowledged ())
+      {
+        LOGGER.error ("Failed to insert into Peppol Reports MongoDB Collection - write was not acknowledged");
+        return ESuccess.FAILURE;
+      }
+    }
+    catch (final MongoException ex)
+    {
+      LOGGER.error ("Failed to insert into Peppol Reports MongoDB Collection", ex);
+      return ESuccess.FAILURE;
+    }
 
     return ESuccess.SUCCESS;
   }
@@ -232,10 +244,21 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage
     final Document aBson = toBson (aSendingReportData);
 
     // Write to collection
-    if (!aMongoDBClient.getCollection (m_sCollectionNamePeppolReportingSendingReports)
-                       .insertOne (aBson)
-                       .wasAcknowledged ())
-      throw new IllegalStateException ("Failed to insert into Peppol Reporting Sending Reports MongoDB Collection");
+    try
+    {
+      if (!aMongoDBClient.getCollection (m_sCollectionNamePeppolReportingSendingReports)
+                         .insertOne (aBson)
+                         .wasAcknowledged ())
+      {
+        LOGGER.error ("Failed to insert into Peppol Reporting Sending Reports MongoDB Collection - write was not acknowledged");
+        return ESuccess.FAILURE;
+      }
+    }
+    catch (final MongoException ex)
+    {
+      LOGGER.error ("Failed to insert into Peppol Reporting Sending Reports MongoDB Collection", ex);
+      return ESuccess.FAILURE;
+    }
 
     return ESuccess.SUCCESS;
   }

@@ -86,4 +86,23 @@ public final class TestHelper
       assertTrue (eSuccess.isSuccess ());
     }
   }
+
+  public static void runFailureCases (@NonNull final IPeppolReportStorage aStorage)
+  {
+    final LocalDateTime aNow = PDTFactory.getCurrentLocalDateTime ();
+    final YearMonth aPeriod = YearMonth.now ().minusMonths (1);
+
+    ESuccess eSuccess = aStorage.storePeppolReport (new PeppolReportData (EPeppolReportType.TSR_V10,
+                                                                          aPeriod,
+                                                                          aNow,
+                                                                          "<DummyReport />",
+                                                                          true));
+    assertTrue (eSuccess.isFailure ());
+
+    eSuccess = aStorage.storePeppolReportingSendingReport (new PeppolReportSendingReportData (EPeppolReportType.TSR_V10,
+                                                                                              aPeriod,
+                                                                                              aNow,
+                                                                                              "<DummySendingReport />"));
+    assertTrue (eSuccess.isFailure ());
+  }
 }

@@ -38,6 +38,10 @@ public final class PeppolReportStorageSQLTest
     {
       final PeppolReportStorageSQL aStorage = new PeppolReportStorageSQL (aHdl, aHdl.getTableNamePrefix ());
       TestHelper.runCases (aStorage);
+
+      // Storing into a non-existing schema must fail gracefully
+      final PeppolReportStorageSQL aBrokenStorage = new PeppolReportStorageSQL (aHdl, "nonexistingschema.");
+      TestHelper.runFailureCases (aBrokenStorage);
     }
   }
 
