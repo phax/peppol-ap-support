@@ -17,6 +17,8 @@
 package com.helger.peppol.reportingsupport.sql;
 
 import java.time.YearMonth;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.jspecify.annotations.NonNull;
@@ -24,11 +26,9 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.helger.annotation.style.ReturnsMutableCopy;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.base.state.ESuccess;
 import com.helger.base.string.StringParser;
-import com.helger.collection.commons.CommonsArrayList;
 import com.helger.collection.commons.ICommonsList;
 import com.helger.datetime.helper.PDTFactory;
 import com.helger.db.api.helper.DBValueHelper;
@@ -171,37 +171,62 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
     return ESuccess.SUCCESS;
   }
 
-  @Nullable
-  @ReturnsMutableCopy
-  public ICommonsList <PeppolReportInfo> getAllPeppolReports (@NonNull final YearMonth aReportPeriod,
-                                                              @NonNull final EPeppolReportType eReportType)
+  @NonNull
+  public ESuccess forEachPeppolReportInfo (@NonNull final YearMonth aReportPeriod,
+                                           @NonNull final EPeppolReportType eReportType,
+                                           @NonNull final Consumer <? super PeppolReportInfo> aConsumer)
   {
     ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
     ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
 
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
-    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT id, repcreatedt, repvalid FROM " +
-                                                                 m_sTableNamePrefix +
-                                                                 "peppol_report" +
-                                                                 " WHERE reptype=? AND repyear=? AND repmonth=?" +
-                                                                 " ORDER BY repcreatedt DESC, id DESC",
-                                                                 new ConstantPreparedStatementDataProvider (eReportType.getID (),
-                                                                                                            Integer.valueOf (aReportPeriod.getYear ()),
-                                                                                                            Integer.valueOf (aReportPeriod.getMonthValue ())));
-    if (aRows == null)
-    {
+    // Don't select the report itself
+    final ESuccess eSuccess = aExecutor.queryAll ("SELECT id, repcreatedt, repvalid FROM " +
+                                                  m_sTableNamePrefix +
+                                                  "peppol_report" +
+                                                  " WHERE reptype=? AND repyear=? AND repmonth=?" +
+                                                  " ORDER BY repcreatedt DESC, id DESC",
+                                                  new ConstantPreparedStatementDataProvider (eReportType.getID (),
+                                                                        Integer.valueOf (aReportPeriod.getYear ()),
+                                                                        Integer.valueOf (aReportPeriod.getMonthValue ())),
+                                                  aRow -> aConsumer.accept (new PeppolReportInfo (aRow.getAsString (0),
+                                                                                                  eReportType,
+                                                                                                  aReportPeriod,
+                                                                                                  aRow.getAsLocalDateTime (1),
+                                                                                                  aRow.getAsBoolean (2))));
+    if (eSuccess.isFailure ())
       LOGGER.error ("Failed to read Peppol Reports from SQL DB");
-      return null;
-    }
+    return eSuccess;
+  }
 
-    final ICommonsList <PeppolReportInfo> ret = new CommonsArrayList <> (aRows.size ());
-    for (final DBResultRow aRow : aRows)
-      ret.add (new PeppolReportInfo (aRow.getAsString (0),
-                                     eReportType,
-                                     aReportPeriod,
-                                     aRow.getAsLocalDateTime (1),
-                                     aRow.getAsBoolean (2)));
-    return ret;
+  @NonNull
+  public ESuccess forEachPeppolReport (@NonNull final YearMonth aReportPeriod,
+                                       @NonNull final EPeppolReportType eReportType,
+                                       @NonNull final BiConsumer <? super String, ? super PeppolReportData> aConsumer)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
+
+    final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
+    final ESuccess eSuccess = aExecutor.queryAll ("SELECT id, repcreatedt, report, repvalid FROM " +
+                                                  m_sTableNamePrefix +
+                                                  "peppol_report" +
+                                                  " WHERE reptype=? AND repyear=? AND repmonth=?" +
+                                                  " ORDER BY repcreatedt DESC, id DESC",
+                                                  new ConstantPreparedStatementDataProvider (eReportType.getID (),
+                                                                        Integer.valueOf (aReportPeriod.getYear ()),
+                                                                        Integer.valueOf (aReportPeriod.getMonthValue ())),
+                                                  aRow -> aConsumer.accept (aRow.getAsString (0),
+                                                                            new PeppolReportData (eReportType,
+                                                                                                  aReportPeriod,
+                                                                                                  aRow.getAsLocalDateTime (1),
+                                                                                                  aRow.getAsString (2),
+                                                                                                  aRow.getAsBoolean (3))));
+    if (eSuccess.isFailure ())
+      LOGGER.error ("Failed to read Peppol Reports from SQL DB");
+    return eSuccess;
   }
 
   @Nullable
@@ -241,38 +266,61 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
                                  aRow.getAsBoolean (5));
   }
 
-  @Nullable
-  @ReturnsMutableCopy
-  public ICommonsList <PeppolReportSendingReportInfo> getAllPeppolReportingSendingReports (@NonNull final YearMonth aReportPeriod,
-                                                                                           @NonNull final EPeppolReportType eReportType)
+  @NonNull
+  public ESuccess forEachPeppolReportingSendingReportInfo (@NonNull final YearMonth aReportPeriod,
+                                                           @NonNull final EPeppolReportType eReportType,
+                                                           @NonNull final Consumer <? super PeppolReportSendingReportInfo> aConsumer)
   {
     ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
     ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
 
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
     // Don't select the content itself - just check if it is present
-    final ICommonsList <DBResultRow> aRows = aExecutor.queryAll ("SELECT id, repcreatedt, CASE WHEN sendingreport IS NULL THEN 0 ELSE 1 END FROM " +
-                                                                 m_sTableNamePrefix +
-                                                                 "peppol_sending_report" +
-                                                                 " WHERE reptype=? AND repyear=? AND repmonth=?" +
-                                                                 " ORDER BY repcreatedt DESC, id DESC",
-                                                                 new ConstantPreparedStatementDataProvider (eReportType.getID (),
-                                                                                                            Integer.valueOf (aReportPeriod.getYear ()),
-                                                                                                            Integer.valueOf (aReportPeriod.getMonthValue ())));
-    if (aRows == null)
-    {
+    final ESuccess eSuccess = aExecutor.queryAll ("SELECT id, repcreatedt, CASE WHEN sendingreport IS NULL THEN 0 ELSE 1 END FROM " +
+                                                  m_sTableNamePrefix +
+                                                  "peppol_sending_report" +
+                                                  " WHERE reptype=? AND repyear=? AND repmonth=?" +
+                                                  " ORDER BY repcreatedt DESC, id DESC",
+                                                  new ConstantPreparedStatementDataProvider (eReportType.getID (),
+                                                                        Integer.valueOf (aReportPeriod.getYear ()),
+                                                                        Integer.valueOf (aReportPeriod.getMonthValue ())),
+                                                  aRow -> aConsumer.accept (new PeppolReportSendingReportInfo (aRow.getAsString (0),
+                                                                                                               eReportType,
+                                                                                                               aReportPeriod,
+                                                                                                               aRow.getAsLocalDateTime (1),
+                                                                                                               aRow.getAsInt (2) != 0)));
+    if (eSuccess.isFailure ())
       LOGGER.error ("Failed to read Peppol Report Sending Reports from SQL DB");
-      return null;
-    }
+    return eSuccess;
+  }
 
-    final ICommonsList <PeppolReportSendingReportInfo> ret = new CommonsArrayList <> (aRows.size ());
-    for (final DBResultRow aRow : aRows)
-      ret.add (new PeppolReportSendingReportInfo (aRow.getAsString (0),
-                                                  eReportType,
-                                                  aReportPeriod,
-                                                  aRow.getAsLocalDateTime (1),
-                                                  aRow.getAsInt (2) != 0));
-    return ret;
+  @NonNull
+  public ESuccess forEachPeppolReportingSendingReport (@NonNull final YearMonth aReportPeriod,
+                                                       @NonNull final EPeppolReportType eReportType,
+                                                       @NonNull final BiConsumer <? super String, ? super PeppolReportSendingReportData> aConsumer)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
+
+    final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
+    final ESuccess eSuccess = aExecutor.queryAll ("SELECT id, repcreatedt, sendingreport FROM " +
+                                                  m_sTableNamePrefix +
+                                                  "peppol_sending_report" +
+                                                  " WHERE reptype=? AND repyear=? AND repmonth=?" +
+                                                  " ORDER BY repcreatedt DESC, id DESC",
+                                                  new ConstantPreparedStatementDataProvider (eReportType.getID (),
+                                                                        Integer.valueOf (aReportPeriod.getYear ()),
+                                                                        Integer.valueOf (aReportPeriod.getMonthValue ())),
+                                                  aRow -> aConsumer.accept (aRow.getAsString (0),
+                                                                            new PeppolReportSendingReportData (eReportType,
+                                                                                                               aReportPeriod,
+                                                                                                               aRow.getAsLocalDateTime (1),
+                                                                                                               aRow.getAsString (2))));
+    if (eSuccess.isFailure ())
+      LOGGER.error ("Failed to read Peppol Report Sending Reports from SQL DB");
+    return eSuccess;
   }
 
   @Nullable

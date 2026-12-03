@@ -19,6 +19,8 @@ package com.helger.peppol.reportingsupport.mongodb;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.Date;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.bson.Document;
@@ -30,11 +32,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.helger.annotation.Nonempty;
-import com.helger.annotation.style.ReturnsMutableCopy;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.base.state.ESuccess;
-import com.helger.collection.commons.CommonsArrayList;
-import com.helger.collection.commons.ICommonsList;
 import com.helger.peppol.reporting.backend.mongodb.MongoClientWrapper;
 import com.helger.peppol.reportingsupport.EPeppolReportType;
 import com.helger.peppol.reportingsupport.IPeppolReportStorage;
@@ -326,19 +325,19 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     return ESuccess.SUCCESS;
   }
 
-  @Nullable
-  @ReturnsMutableCopy
-  public ICommonsList <PeppolReportInfo> getAllPeppolReports (@NonNull final YearMonth aReportPeriod,
-                                                              @NonNull final EPeppolReportType eReportType)
+  @NonNull
+  public ESuccess forEachPeppolReportInfo (@NonNull final YearMonth aReportPeriod,
+                                           @NonNull final EPeppolReportType eReportType,
+                                           @NonNull final Consumer <? super PeppolReportInfo> aConsumer)
   {
     ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
     ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
 
     final MongoClientWrapper aMongoDBClient = _getReadableClient ();
     if (aMongoDBClient == null)
-      return null;
+      return ESuccess.FAILURE;
 
-    final ICommonsList <PeppolReportInfo> ret = new CommonsArrayList <> ();
     try
     {
       // Don't read the payload itself
@@ -346,19 +345,53 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
                     .find (_getFilter (aReportPeriod, eReportType))
                     .projection (Projections.exclude (BSON_PAYLOAD))
                     .sort (_getSortNewestFirst ())
-                    .forEach (aDoc -> ret.add (new PeppolReportInfo (aDoc.getObjectId (BSON_ID).toHexString (),
-                                                                     eReportType,
-                                                                     aReportPeriod,
-                                                                     _getCreationDT (aDoc),
-                                                                     aDoc.getBoolean (BSON_PAYLOAD_VALID,
-                                                                                      false))));
+                    .forEach (aDoc -> aConsumer.accept (new PeppolReportInfo (aDoc.getObjectId (BSON_ID).toHexString (),
+                                                                              eReportType,
+                                                                              aReportPeriod,
+                                                                              _getCreationDT (aDoc),
+                                                                              aDoc.getBoolean (BSON_PAYLOAD_VALID,
+                                                                                               false))));
     }
     catch (final MongoException ex)
     {
       LOGGER.error ("Failed to read from Peppol Reports MongoDB Collection", ex);
-      return null;
+      return ESuccess.FAILURE;
     }
-    return ret;
+    return ESuccess.SUCCESS;
+  }
+
+  @NonNull
+  public ESuccess forEachPeppolReport (@NonNull final YearMonth aReportPeriod,
+                                       @NonNull final EPeppolReportType eReportType,
+                                       @NonNull final BiConsumer <? super String, ? super PeppolReportData> aConsumer)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
+
+    final MongoClientWrapper aMongoDBClient = _getReadableClient ();
+    if (aMongoDBClient == null)
+      return ESuccess.FAILURE;
+
+    try
+    {
+      aMongoDBClient.getCollection (m_sCollectionNamePeppolReports)
+                    .find (_getFilter (aReportPeriod, eReportType))
+                    .sort (_getSortNewestFirst ())
+                    .forEach (aDoc -> aConsumer.accept (aDoc.getObjectId (BSON_ID).toHexString (),
+                                                        new PeppolReportData (eReportType,
+                                                                              aReportPeriod,
+                                                                              _getCreationDT (aDoc),
+                                                                              aDoc.getString (BSON_PAYLOAD),
+                                                                              aDoc.getBoolean (BSON_PAYLOAD_VALID,
+                                                                                               false))));
+    }
+    catch (final MongoException ex)
+    {
+      LOGGER.error ("Failed to read from Peppol Reports MongoDB Collection", ex);
+      return ESuccess.FAILURE;
+    }
+    return ESuccess.SUCCESS;
   }
 
   @Nullable
@@ -403,38 +436,70 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
                                  aDoc.getBoolean (BSON_PAYLOAD_VALID, false));
   }
 
-  @Nullable
-  @ReturnsMutableCopy
-  public ICommonsList <PeppolReportSendingReportInfo> getAllPeppolReportingSendingReports (@NonNull final YearMonth aReportPeriod,
-                                                                                           @NonNull final EPeppolReportType eReportType)
+  @NonNull
+  public ESuccess forEachPeppolReportingSendingReportInfo (@NonNull final YearMonth aReportPeriod,
+                                                           @NonNull final EPeppolReportType eReportType,
+                                                           @NonNull final Consumer <? super PeppolReportSendingReportInfo> aConsumer)
   {
     ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
     ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
 
     final MongoClientWrapper aMongoDBClient = _getReadableClient ();
     if (aMongoDBClient == null)
-      return null;
+      return ESuccess.FAILURE;
 
-    final ICommonsList <PeppolReportSendingReportInfo> ret = new CommonsArrayList <> ();
     try
     {
       // The payload is only written if it is not empty
       aMongoDBClient.getCollection (m_sCollectionNamePeppolReportingSendingReports)
                     .find (_getFilter (aReportPeriod, eReportType))
                     .sort (_getSortNewestFirst ())
-                    .forEach (aDoc -> ret.add (new PeppolReportSendingReportInfo (aDoc.getObjectId (BSON_ID)
-                                                                                      .toHexString (),
-                                                                                  eReportType,
-                                                                                  aReportPeriod,
-                                                                                  _getCreationDT (aDoc),
-                                                                                  aDoc.containsKey (BSON_PAYLOAD))));
+                    .forEach (aDoc -> aConsumer.accept (new PeppolReportSendingReportInfo (aDoc.getObjectId (BSON_ID)
+                                                                                               .toHexString (),
+                                                                                           eReportType,
+                                                                                           aReportPeriod,
+                                                                                           _getCreationDT (aDoc),
+                                                                                           aDoc.containsKey (BSON_PAYLOAD))));
     }
     catch (final MongoException ex)
     {
       LOGGER.error ("Failed to read from Peppol Reporting Sending Reports MongoDB Collection", ex);
-      return null;
+      return ESuccess.FAILURE;
     }
-    return ret;
+    return ESuccess.SUCCESS;
+  }
+
+  @NonNull
+  public ESuccess forEachPeppolReportingSendingReport (@NonNull final YearMonth aReportPeriod,
+                                                       @NonNull final EPeppolReportType eReportType,
+                                                       @NonNull final BiConsumer <? super String, ? super PeppolReportSendingReportData> aConsumer)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
+
+    final MongoClientWrapper aMongoDBClient = _getReadableClient ();
+    if (aMongoDBClient == null)
+      return ESuccess.FAILURE;
+
+    try
+    {
+      aMongoDBClient.getCollection (m_sCollectionNamePeppolReportingSendingReports)
+                    .find (_getFilter (aReportPeriod, eReportType))
+                    .sort (_getSortNewestFirst ())
+                    .forEach (aDoc -> aConsumer.accept (aDoc.getObjectId (BSON_ID).toHexString (),
+                                                        new PeppolReportSendingReportData (eReportType,
+                                                                                           aReportPeriod,
+                                                                                           _getCreationDT (aDoc),
+                                                                                           aDoc.getString (BSON_PAYLOAD))));
+    }
+    catch (final MongoException ex)
+    {
+      LOGGER.error ("Failed to read from Peppol Reporting Sending Reports MongoDB Collection", ex);
+      return ESuccess.FAILURE;
+    }
+    return ESuccess.SUCCESS;
   }
 
   @Nullable

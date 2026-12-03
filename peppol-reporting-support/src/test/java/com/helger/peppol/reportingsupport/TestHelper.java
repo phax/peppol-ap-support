@@ -29,6 +29,7 @@ import org.jspecify.annotations.NonNull;
 
 import com.helger.base.state.ESuccess;
 import com.helger.base.string.StringHelper;
+import com.helger.collection.commons.CommonsArrayList;
 import com.helger.collection.commons.ICommonsList;
 import com.helger.datetime.helper.PDTFactory;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
@@ -92,6 +93,14 @@ public final class TestHelper
     assertEquals (new PeppolReportData (eReportType, aPeriod, aNow.plusSeconds (2), sLargeReport, true),
                   aReader.getPeppolReport (aInfo.getID ()));
 
+    // Iterate with full data - same IDs in the same order as the metadata
+    final ICommonsList <String> aIDs = new CommonsArrayList <> ();
+    assertTrue (aReader.forEachPeppolReport (aPeriod, eReportType, (sID, aData) -> {
+      aIDs.add (sID);
+      assertEquals (aData, aReader.getPeppolReport (sID));
+    }).isSuccess ());
+    assertEquals (aReports.getAllMapped (PeppolReportInfo::getID), aIDs);
+
     // Reports of the old period
     final YearMonth aOldPeriod = YearMonth.of (2020, 1);
     aInfo = _findReport (aReader.getAllPeppolReports (aOldPeriod, eReportType), aNow.plusSeconds (3));
@@ -108,6 +117,13 @@ public final class TestHelper
                    aSendingReports.get (i)
                                   .getReportCreationDT ()
                                   .isAfter (aSendingReports.get (i - 1).getReportCreationDT ()));
+
+    final ICommonsList <String> aSendingIDs = new CommonsArrayList <> ();
+    assertTrue (aReader.forEachPeppolReportingSendingReport (aPeriod, eReportType, (sID, aData) -> {
+      aSendingIDs.add (sID);
+      assertEquals (aData, aReader.getPeppolReportingSendingReport (sID));
+    }).isSuccess ());
+    assertEquals (aSendingReports.getAllMapped (PeppolReportSendingReportInfo::getID), aSendingIDs);
 
     PeppolReportSendingReportInfo aSendingInfo = _findSendingReport (aSendingReports, aNow);
     assertTrue (aSendingInfo.hasSendingReportContent ());

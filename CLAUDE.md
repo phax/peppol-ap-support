@@ -41,7 +41,7 @@ Tests require MongoDB 6.0, PostgreSQL, and MySQL 8.0. Use the provided `unittest
 
 ### peppol-reporting-support storage backends
 
-All backends implement `IPeppolReportStorage` (write) and `IPeppolReportStorageReader` (list per period and report type, read one by an opaque backend specific ID: SQL `id` column, MongoDB `_id` hex, file path relative to the base directory). Storage failures are reported as `ESuccess.FAILURE` / `null`, never as exceptions. The SQL backend uses Flyway for schema management with DDL scripts in `src/main/resources/db/peppol-report-<dbtype>/` (postgresql, mysql, sqlserver, db2, oracle); a schema change needs a new migration for every database type. SQL configuration is properties-driven (see README for `peppol.report.jdbc.*` and `peppol.report.flyway.*` properties).
+All backends implement `IPeppolReportStorage` (write) and `IPeppolReportStorageReader` (streaming `forEach...` per period and report type as the primitive - the `getAll...` methods are interface defaults on top of them - and read one by an opaque backend specific ID: SQL `id` column, MongoDB `_id` hex, file path relative to the base directory). Storage failures are reported as `ESuccess.FAILURE` / `null`, never as exceptions. The SQL backend uses Flyway for schema management with DDL scripts in `src/main/resources/db/peppol-report-<dbtype>/` (postgresql, mysql, sqlserver, db2, oracle); a schema change needs a new migration for every database type. SQL configuration is properties-driven (see README for `peppol.report.jdbc.*` and `peppol.report.flyway.*` properties).
 
 ### Key dependencies
 

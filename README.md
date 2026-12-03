@@ -33,6 +33,7 @@ Custom forms of this interface may be created and used.
 
 Since v2.6.0 all contained backends also implement the `IPeppolReportStorageReader` interface to read the stored data back.
 It lists the reports and the sending reports per period and report type (newest first) and reads a single one by its ID.
+The `forEach...` methods hand out the entries one after the other (either the metadata only or the full data including the payload), so that not all entries need to be kept in memory.
 The IDs are backend specific and must be treated as opaque strings.
 
 ## MongoDB backend
@@ -123,7 +124,7 @@ Note: prior to v2.4.2 there was no dedicated BOM and `peppol-ap-support-parent-p
 v2.6.0 - work in progress
 * Fixed the XML representation of `PeppolReportData` and `PeppolReportSendingReportData` (used by `PeppolReportStorageFileXML`): the report month is now written as `ReportMonth` instead of a second `ReportType` element. See [#6](https://github.com/phax/peppol-ap-support/issues/6)
 * `PeppolReportStorageSQL` and `PeppolReportStorageMongoDB` now return `ESuccess.FAILURE` instead of throwing an `IllegalStateException` if storing fails. `PeppolReportStorageMongoDB` also converts a `MongoException` on insert into `ESuccess.FAILURE`. See [#7](https://github.com/phax/peppol-ap-support/issues/7)
-* Added the new interface `IPeppolReportStorageReader` to list and read the stored Peppol Reports and Sending Reports. It is implemented by `PeppolReportStorageSQL`, `PeppolReportStorageMongoDB` and `PeppolReportStorageFileXML`. See [#5](https://github.com/phax/peppol-ap-support/issues/5)
+* Added the new interface `IPeppolReportStorageReader` to list, iterate (`forEach...` without keeping all entries in memory) and read the stored Peppol Reports and Sending Reports. It is implemented by `PeppolReportStorageSQL`, `PeppolReportStorageMongoDB` and `PeppolReportStorageFileXML`. See [#5](https://github.com/phax/peppol-ap-support/issues/5)
 * Added the new domain classes `PeppolReportInfo` and `PeppolReportSendingReportInfo` with the metadata of a stored entry
 * (SQL) Added the Flyway migration `V3` for all database types that adds the generated primary key column `id` to the tables `peppol_report` and `peppol_sending_report`. Existing rows get a value assigned
 

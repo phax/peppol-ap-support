@@ -17,11 +17,15 @@
 package com.helger.peppol.reportingsupport;
 
 import java.time.YearMonth;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import com.helger.annotation.style.ReturnsMutableCopy;
+import com.helger.base.state.ESuccess;
+import com.helger.collection.commons.CommonsArrayList;
 import com.helger.collection.commons.ICommonsList;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
 import com.helger.peppol.reportingsupport.domain.PeppolReportInfo;
@@ -30,13 +34,50 @@ import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportInfo;
 
 /**
  * Interface for reading the Peppol Reports and their sending reports, that were stored via
- * {@link IPeppolReportStorage}. The IDs are storage specific and must be treated as opaque.
+ * {@link IPeppolReportStorage}. The IDs are storage specific and must be treated as opaque.<br>
+ * The <code>forEach</code> methods hand out one entry after the other, so that not all entries need
+ * to be kept in memory. The consumers are invoked in the order of the creation date and time
+ * descending (newest first). If reading fails in the middle, the consumer may already have received
+ * some entries.
  *
  * @author Philip Helger
  * @since 2.6.0
  */
 public interface IPeppolReportStorageReader
 {
+  /**
+   * Iterate the metadata of all stored Peppol Reports of a period and a report type.
+   *
+   * @param aReportPeriod
+   *        The year and month of the reports. May not be <code>null</code>.
+   * @param eReportType
+   *        The report type. May not be <code>null</code>.
+   * @param aConsumer
+   *        The consumer to be invoked for each report, newest first. May not be <code>null</code>.
+   * @return {@link ESuccess#FAILURE} if reading from the storage failed. Never <code>null</code>.
+   */
+  @NonNull
+  ESuccess forEachPeppolReportInfo (@NonNull YearMonth aReportPeriod,
+                                    @NonNull EPeppolReportType eReportType,
+                                    @NonNull Consumer <? super PeppolReportInfo> aConsumer);
+
+  /**
+   * Iterate all stored Peppol Reports of a period and a report type, including the report XML.
+   *
+   * @param aReportPeriod
+   *        The year and month of the reports. May not be <code>null</code>.
+   * @param eReportType
+   *        The report type. May not be <code>null</code>.
+   * @param aConsumer
+   *        The consumer to be invoked with the ID and the data of each report, newest first. May not
+   *        be <code>null</code>.
+   * @return {@link ESuccess#FAILURE} if reading from the storage failed. Never <code>null</code>.
+   */
+  @NonNull
+  ESuccess forEachPeppolReport (@NonNull YearMonth aReportPeriod,
+                                @NonNull EPeppolReportType eReportType,
+                                @NonNull BiConsumer <? super String, ? super PeppolReportData> aConsumer);
+
   /**
    * Get the metadata of all stored Peppol Reports of a period and a report type.
    *
@@ -46,11 +87,18 @@ public interface IPeppolReportStorageReader
    *        The report type. May not be <code>null</code>.
    * @return <code>null</code> if reading from the storage failed. Otherwise a non-<code>null</code>
    *         but maybe empty list, ordered by the creation date and time descending (newest first).
+   * @see #forEachPeppolReportInfo(YearMonth, EPeppolReportType, Consumer)
    */
   @Nullable
   @ReturnsMutableCopy
-  ICommonsList <PeppolReportInfo> getAllPeppolReports (@NonNull YearMonth aReportPeriod,
-                                                       @NonNull EPeppolReportType eReportType);
+  default ICommonsList <PeppolReportInfo> getAllPeppolReports (@NonNull final YearMonth aReportPeriod,
+                                                               @NonNull final EPeppolReportType eReportType)
+  {
+    final ICommonsList <PeppolReportInfo> ret = new CommonsArrayList <> ();
+    if (forEachPeppolReportInfo (aReportPeriod, eReportType, ret::add).isFailure ())
+      return null;
+    return ret;
+  }
 
   /**
    * Read a single stored Peppol Report including the report XML.
@@ -64,6 +112,41 @@ public interface IPeppolReportStorageReader
   PeppolReportData getPeppolReport (@Nullable String sID);
 
   /**
+   * Iterate the metadata of all stored Peppol Report Sending Reports of a period and a report type.
+   *
+   * @param aReportPeriod
+   *        The year and month of the reports. May not be <code>null</code>.
+   * @param eReportType
+   *        The report type. May not be <code>null</code>.
+   * @param aConsumer
+   *        The consumer to be invoked for each sending report, newest first. May not be
+   *        <code>null</code>.
+   * @return {@link ESuccess#FAILURE} if reading from the storage failed. Never <code>null</code>.
+   */
+  @NonNull
+  ESuccess forEachPeppolReportingSendingReportInfo (@NonNull YearMonth aReportPeriod,
+                                                    @NonNull EPeppolReportType eReportType,
+                                                    @NonNull Consumer <? super PeppolReportSendingReportInfo> aConsumer);
+
+  /**
+   * Iterate all stored Peppol Report Sending Reports of a period and a report type, including the
+   * sending report content.
+   *
+   * @param aReportPeriod
+   *        The year and month of the reports. May not be <code>null</code>.
+   * @param eReportType
+   *        The report type. May not be <code>null</code>.
+   * @param aConsumer
+   *        The consumer to be invoked with the ID and the data of each sending report, newest first.
+   *        May not be <code>null</code>.
+   * @return {@link ESuccess#FAILURE} if reading from the storage failed. Never <code>null</code>.
+   */
+  @NonNull
+  ESuccess forEachPeppolReportingSendingReport (@NonNull YearMonth aReportPeriod,
+                                                @NonNull EPeppolReportType eReportType,
+                                                @NonNull BiConsumer <? super String, ? super PeppolReportSendingReportData> aConsumer);
+
+  /**
    * Get the metadata of all stored Peppol Report Sending Reports of a period and a report type.
    *
    * @param aReportPeriod
@@ -72,11 +155,18 @@ public interface IPeppolReportStorageReader
    *        The report type. May not be <code>null</code>.
    * @return <code>null</code> if reading from the storage failed. Otherwise a non-<code>null</code>
    *         but maybe empty list, ordered by the creation date and time descending (newest first).
+   * @see #forEachPeppolReportingSendingReportInfo(YearMonth, EPeppolReportType, Consumer)
    */
   @Nullable
   @ReturnsMutableCopy
-  ICommonsList <PeppolReportSendingReportInfo> getAllPeppolReportingSendingReports (@NonNull YearMonth aReportPeriod,
-                                                                                    @NonNull EPeppolReportType eReportType);
+  default ICommonsList <PeppolReportSendingReportInfo> getAllPeppolReportingSendingReports (@NonNull final YearMonth aReportPeriod,
+                                                                                            @NonNull final EPeppolReportType eReportType)
+  {
+    final ICommonsList <PeppolReportSendingReportInfo> ret = new CommonsArrayList <> ();
+    if (forEachPeppolReportingSendingReportInfo (aReportPeriod, eReportType, ret::add).isFailure ())
+      return null;
+    return ret;
+  }
 
   /**
    * Read a single stored Peppol Report Sending Report including the sending report content.

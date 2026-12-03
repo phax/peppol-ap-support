@@ -20,6 +20,8 @@ import java.io.File;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.Comparator;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -55,7 +57,8 @@ import com.helger.xml.microdom.serialize.MicroWriter;
  * Implementation of {@link IPeppolReportStorage} and {@link IPeppolReportStorageReader} to write
  * the data as XML on disk. The IDs used for reading are the file paths relative to the base
  * directory. Reading needs to parse all files below the base directory, so it is meant for small
- * amounts of data only.
+ * amounts of data only. The <code>forEach</code> methods keep the metadata of all matching entries
+ * in memory to determine the order, but not the payloads.
  *
  * @author Philip Helger
  */
@@ -243,6 +246,48 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
   }
 
   @NonNull
+  @ReturnsMutableCopy
+  private ICommonsList <PeppolReportInfo> _getAllPeppolReportInfos (@NonNull final YearMonth aReportPeriod,
+                                                                    @NonNull final EPeppolReportType eReportType)
+  {
+    final ICommonsList <PeppolReportInfo> ret = new CommonsArrayList <> ();
+    for (final File aFile : _getAllFiles (FILENAME_SUFFIX_PEPPOL_REPORT))
+    {
+      final PeppolReportData aData = _readPeppolReport (aFile);
+      if (aData != null && aData.getReportType () == eReportType && aData.getReportPeriod ().equals (aReportPeriod))
+        ret.add (new PeppolReportInfo (_getID (aFile),
+                                       eReportType,
+                                       aReportPeriod,
+                                       aData.getReportCreationDT (),
+                                       aData.isReportValid ()));
+    }
+    return ret.getSortedInline (Comparator.comparing (PeppolReportInfo::getReportCreationDT)
+                                          .thenComparing (PeppolReportInfo::getID)
+                                          .reversed ());
+  }
+
+  @NonNull
+  @ReturnsMutableCopy
+  private ICommonsList <PeppolReportSendingReportInfo> _getAllSendingReportInfos (@NonNull final YearMonth aReportPeriod,
+                                                                                  @NonNull final EPeppolReportType eReportType)
+  {
+    final ICommonsList <PeppolReportSendingReportInfo> ret = new CommonsArrayList <> ();
+    for (final File aFile : _getAllFiles (FILENAME_SUFFIX_SENDING_REPORT))
+    {
+      final PeppolReportSendingReportData aData = _readSendingReport (aFile);
+      if (aData != null && aData.getReportType () == eReportType && aData.getReportPeriod ().equals (aReportPeriod))
+        ret.add (new PeppolReportSendingReportInfo (_getID (aFile),
+                                                    eReportType,
+                                                    aReportPeriod,
+                                                    aData.getReportCreationDT (),
+                                                    aData.hasSendingReportContent ()));
+    }
+    return ret.getSortedInline (Comparator.comparing (PeppolReportSendingReportInfo::getReportCreationDT)
+                                          .thenComparing (PeppolReportSendingReportInfo::getID)
+                                          .reversed ());
+  }
+
+  @NonNull
   public ESuccess storePeppolReport (@NonNull final PeppolReportData aReportData)
   {
     final IMicroDocument aDoc = new MicroDocument ();
@@ -269,27 +314,16 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
   }
 
   @NonNull
-  @ReturnsMutableCopy
-  public ICommonsList <PeppolReportInfo> getAllPeppolReports (@NonNull final YearMonth aReportPeriod,
-                                                              @NonNull final EPeppolReportType eReportType)
+  public ESuccess forEachPeppolReportInfo (@NonNull final YearMonth aReportPeriod,
+                                           @NonNull final EPeppolReportType eReportType,
+                                           @NonNull final Consumer <? super PeppolReportInfo> aConsumer)
   {
     ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
     ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
 
-    final ICommonsList <PeppolReportInfo> ret = new CommonsArrayList <> ();
-    for (final File aFile : _getAllFiles (FILENAME_SUFFIX_PEPPOL_REPORT))
-    {
-      final PeppolReportData aData = _readPeppolReport (aFile);
-      if (aData != null && aData.getReportType () == eReportType && aData.getReportPeriod ().equals (aReportPeriod))
-        ret.add (new PeppolReportInfo (_getID (aFile),
-                                       eReportType,
-                                       aReportPeriod,
-                                       aData.getReportCreationDT (),
-                                       aData.isReportValid ()));
-    }
-    return ret.getSortedInline (Comparator.comparing (PeppolReportInfo::getReportCreationDT)
-                                          .thenComparing (PeppolReportInfo::getID)
-                                          .reversed ());
+    _getAllPeppolReportInfos (aReportPeriod, eReportType).forEach (aConsumer);
+    return ESuccess.SUCCESS;
   }
 
   @Nullable
@@ -300,27 +334,35 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
   }
 
   @NonNull
-  @ReturnsMutableCopy
-  public ICommonsList <PeppolReportSendingReportInfo> getAllPeppolReportingSendingReports (@NonNull final YearMonth aReportPeriod,
-                                                                                           @NonNull final EPeppolReportType eReportType)
+  public ESuccess forEachPeppolReport (@NonNull final YearMonth aReportPeriod,
+                                       @NonNull final EPeppolReportType eReportType,
+                                       @NonNull final BiConsumer <? super String, ? super PeppolReportData> aConsumer)
   {
     ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
     ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
 
-    final ICommonsList <PeppolReportSendingReportInfo> ret = new CommonsArrayList <> ();
-    for (final File aFile : _getAllFiles (FILENAME_SUFFIX_SENDING_REPORT))
+    // Determine the order first, and read each file again when it is needed
+    for (final PeppolReportInfo aInfo : _getAllPeppolReportInfos (aReportPeriod, eReportType))
     {
-      final PeppolReportSendingReportData aData = _readSendingReport (aFile);
-      if (aData != null && aData.getReportType () == eReportType && aData.getReportPeriod ().equals (aReportPeriod))
-        ret.add (new PeppolReportSendingReportInfo (_getID (aFile),
-                                                    eReportType,
-                                                    aReportPeriod,
-                                                    aData.getReportCreationDT (),
-                                                    aData.hasSendingReportContent ()));
+      final PeppolReportData aData = getPeppolReport (aInfo.getID ());
+      if (aData != null)
+        aConsumer.accept (aInfo.getID (), aData);
     }
-    return ret.getSortedInline (Comparator.comparing (PeppolReportSendingReportInfo::getReportCreationDT)
-                                          .thenComparing (PeppolReportSendingReportInfo::getID)
-                                          .reversed ());
+    return ESuccess.SUCCESS;
+  }
+
+  @NonNull
+  public ESuccess forEachPeppolReportingSendingReportInfo (@NonNull final YearMonth aReportPeriod,
+                                                           @NonNull final EPeppolReportType eReportType,
+                                                           @NonNull final Consumer <? super PeppolReportSendingReportInfo> aConsumer)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
+
+    _getAllSendingReportInfos (aReportPeriod, eReportType).forEach (aConsumer);
+    return ESuccess.SUCCESS;
   }
 
   @Nullable
@@ -328,5 +370,24 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
   {
     final File aFile = _getFileOfID (sID, FILENAME_SUFFIX_SENDING_REPORT);
     return aFile == null ? null : _readSendingReport (aFile);
+  }
+
+  @NonNull
+  public ESuccess forEachPeppolReportingSendingReport (@NonNull final YearMonth aReportPeriod,
+                                                       @NonNull final EPeppolReportType eReportType,
+                                                       @NonNull final BiConsumer <? super String, ? super PeppolReportSendingReportData> aConsumer)
+  {
+    ValueEnforcer.notNull (aReportPeriod, "ReportPeriod");
+    ValueEnforcer.notNull (eReportType, "ReportType");
+    ValueEnforcer.notNull (aConsumer, "Consumer");
+
+    // Determine the order first, and read each file again when it is needed
+    for (final PeppolReportSendingReportInfo aInfo : _getAllSendingReportInfos (aReportPeriod, eReportType))
+    {
+      final PeppolReportSendingReportData aData = getPeppolReportingSendingReport (aInfo.getID ());
+      if (aData != null)
+        aConsumer.accept (aInfo.getID (), aData);
+    }
+    return ESuccess.SUCCESS;
   }
 }
