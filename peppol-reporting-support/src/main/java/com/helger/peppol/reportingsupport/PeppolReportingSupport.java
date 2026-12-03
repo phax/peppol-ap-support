@@ -225,12 +225,12 @@ public final class PeppolReportingSupport
    *        The TSR to be stored. May not be <code>null</code>.
    * @param aTSRStringConsumer
    *        The consumer to be invoked on the serialized report. May not be <code>null</code>.
-   * @return {@link ESuccess#SUCCESS} only if the XML serialization, the Schematron validation and
-   *         the storage of it where successful.
+   * @return The result with the outcome and the storage specific ID of the stored report. Never
+   *         <code>null</code>. Before v2.6.0 an {@link ESuccess} was returned.
    */
   @NonNull
-  public ESuccess validateAndStorePeppolTSR10 (@NonNull final TransactionStatisticsReportType aTSR,
-                                               @NonNull final Consumer <String> aTSRStringConsumer)
+  public PeppolReportStoringResult validateAndStorePeppolTSR10 (@NonNull final TransactionStatisticsReportType aTSR,
+                                                                @NonNull final Consumer <String> aTSRStringConsumer)
   {
     ValueEnforcer.notNull (aTSR, "TSR");
     ValueEnforcer.notNull (aTSRStringConsumer, "TSRStringConsumer");
@@ -252,7 +252,10 @@ public final class PeppolReportingSupport
         m_aLogHandler.warn ("TSR XSD warning: " + aError.getAsString (m_aDisplayLocale));
 
     if (StringHelper.isEmpty (sTSR))
-      return ESuccess.FAILURE;
+    {
+      m_aLogHandler.error ("Failed to serialise TSR " + aYearMonth + " to XML");
+      return new PeppolReportStoringResult (EPeppolReportStoringState.SERIALISATION_FAILED, null);
+    }
 
     // Call callback to avoid double serialization
     aTSRStringConsumer.accept (sTSR);
@@ -301,14 +304,16 @@ public final class PeppolReportingSupport
                                                                aReportCreationDT,
                                                                sTSR,
                                                                eReportSuccessState.isSuccess ());
-    if (m_aStorage.storePeppolReport (aReportData).isFailure ())
+    final String sReportID = m_aStorage.storePeppolReport (aReportData);
+    if (sReportID == null)
     {
       m_aLogHandler.error ("Error storing TSR " + aYearMonth);
-      return ESuccess.FAILURE;
+      return new PeppolReportStoringResult (EPeppolReportStoringState.STORAGE_FAILED, null);
     }
 
-    // Return SUCCESS only if everything was successful
-    return eReportSuccessState;
+    return new PeppolReportStoringResult (eReportSuccessState.isSuccess () ? EPeppolReportStoringState.VALID_STORED
+                                                                           : EPeppolReportStoringState.INVALID_STORED,
+                                          sReportID);
   }
 
   /**
@@ -318,12 +323,12 @@ public final class PeppolReportingSupport
    *        The EUSR to be stored. May not be <code>null</code>.
    * @param aEUSRStringConsumer
    *        The consumer to be invoked on the serialized report. May not be <code>null</code>.
-   * @return {@link ESuccess#SUCCESS} only if the XML serialization, the Schematron validation and
-   *         the storage of it where successful.
+   * @return The result with the outcome and the storage specific ID of the stored report. Never
+   *         <code>null</code>. Before v2.6.0 an {@link ESuccess} was returned.
    */
   @NonNull
-  public ESuccess validateAndStorePeppolEUSR11 (@NonNull final EndUserStatisticsReportType aEUSR,
-                                                @NonNull final Consumer <String> aEUSRStringConsumer)
+  public PeppolReportStoringResult validateAndStorePeppolEUSR11 (@NonNull final EndUserStatisticsReportType aEUSR,
+                                                                 @NonNull final Consumer <String> aEUSRStringConsumer)
   {
     ValueEnforcer.notNull (aEUSR, "EUSR");
     ValueEnforcer.notNull (aEUSRStringConsumer, "EUSRByteConsumer");
@@ -345,7 +350,10 @@ public final class PeppolReportingSupport
         m_aLogHandler.warn ("EUSR XSD warning: " + aError.getAsString (m_aDisplayLocale));
 
     if (StringHelper.isEmpty (sEUSR))
-      return ESuccess.FAILURE;
+    {
+      m_aLogHandler.error ("Failed to serialise EUSR " + aYearMonth + " to XML");
+      return new PeppolReportStoringResult (EPeppolReportStoringState.SERIALISATION_FAILED, null);
+    }
 
     // Call callback to avoid double serialization
     aEUSRStringConsumer.accept (sEUSR);
@@ -394,13 +402,16 @@ public final class PeppolReportingSupport
                                                                aReportCreationDT,
                                                                sEUSR,
                                                                eReportSuccessState.isSuccess ());
-    if (m_aStorage.storePeppolReport (aReportData).isFailure ())
+    final String sReportID = m_aStorage.storePeppolReport (aReportData);
+    if (sReportID == null)
     {
       m_aLogHandler.error ("Error storing EUSR " + aYearMonth);
-      return ESuccess.FAILURE;
+      return new PeppolReportStoringResult (EPeppolReportStoringState.STORAGE_FAILED, null);
     }
 
-    return eReportSuccessState;
+    return new PeppolReportStoringResult (eReportSuccessState.isSuccess () ? EPeppolReportStoringState.VALID_STORED
+                                                                           : EPeppolReportStoringState.INVALID_STORED,
+                                          sReportID);
   }
 
   /**
@@ -418,14 +429,14 @@ public final class PeppolReportingSupport
    * @param aMainPeppolSender
    *        The callback interface that performs the actual Peppol sending and returns a sending
    *        report.
-   * @return {@link ESuccess#SUCCESS} only if the Peppol AS4 sending and the storage where
-   *         successful.
+   * @return The result with the outcome and the storage specific ID of the stored sending report.
+   *         Never <code>null</code>. Before v2.6.0 an {@link ESuccess} was returned.
    */
   @NonNull
-  public ESuccess sendPeppolReport (@NonNull final YearMonth aYearMonth,
-                                    @NonNull final EPeppolReportType eReportType,
-                                    @NonNull @Nonempty final String sReportPayload,
-                                    @NonNull final IPeppolReportSenderCallback aMainPeppolSender)
+  public PeppolReportSendingResult sendPeppolReport (@NonNull final YearMonth aYearMonth,
+                                                     @NonNull final EPeppolReportType eReportType,
+                                                     @NonNull @Nonempty final String sReportPayload,
+                                                     @NonNull final IPeppolReportSenderCallback aMainPeppolSender)
   {
     ValueEnforcer.notNull (aYearMonth, "YearMonth");
     ValueEnforcer.notNull (eReportType, "ReportType");
@@ -464,7 +475,7 @@ public final class PeppolReportingSupport
                           aYearMonth +
                           " via the Peppol Network";
       m_aLogHandler.error (sMsg, ex);
-      return ESuccess.FAILURE;
+      return new PeppolReportSendingResult (EPeppolReportSendingState.SENDING_FAILED, null);
     }
 
     // Finally store in storage
@@ -473,12 +484,17 @@ public final class PeppolReportingSupport
                                                                                                 aYearMonth,
                                                                                                 aSendingDT,
                                                                                                 sSendingReport);
-    if (m_aStorage.storePeppolReportingSendingReport (aSendingReportData).isFailure ())
+    final String sSendingReportID = m_aStorage.storePeppolReportingSendingReport (aSendingReportData);
+    if (sSendingReportID == null)
     {
-      m_aLogHandler.error ("Error storing sending report of " + eReportType + " for " + aYearMonth);
-      return ESuccess.FAILURE;
+      m_aLogHandler.error ("Error storing sending report of " +
+                           eReportType +
+                           " for " +
+                           aYearMonth +
+                           " - the report was sent and must not be sent again");
+      return new PeppolReportSendingResult (EPeppolReportSendingState.SENT_STORAGE_FAILED, null);
     }
 
-    return ESuccess.SUCCESS;
+    return new PeppolReportSendingResult (EPeppolReportSendingState.SENT_STORED, sSendingReportID);
   }
 }

@@ -23,6 +23,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import org.bson.BsonValue;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
@@ -47,6 +48,7 @@ import com.mongodb.MongoException;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.Sorts;
+import com.mongodb.client.result.InsertOneResult;
 
 /**
  * Implementation of {@link IPeppolReportStorage} and {@link IPeppolReportStorageReader} for MongoDB
@@ -223,8 +225,26 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
                           .append (BSON_PAYLOAD_VALID, Boolean.valueOf (aReportData.isReportValid ()));
   }
 
-  @NonNull
-  public ESuccess storePeppolReport (@NonNull final PeppolReportData aReportData)
+  /**
+   * Get the ID of the inserted document.
+   *
+   * @param aResult
+   *        The insert result. May not be <code>null</code>.
+   * @return <code>null</code> if the write was not acknowledged or no ObjectId was created.
+   */
+  @Nullable
+  private static String _getInsertedID (@NonNull final InsertOneResult aResult)
+  {
+    if (!aResult.wasAcknowledged ())
+      return null;
+    final BsonValue aInsertedID = aResult.getInsertedId ();
+    if (aInsertedID == null || !aInsertedID.isObjectId ())
+      return null;
+    return aInsertedID.asObjectId ().getValue ().toHexString ();
+  }
+
+  @Nullable
+  public String storePeppolReport (@NonNull final PeppolReportData aReportData)
   {
     ValueEnforcer.notNull (aReportData, "ReportData");
 
@@ -232,33 +252,33 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     if (aMongoDBClient == null)
     {
       LOGGER.error ("Failed to init MongoDB client - not storing Peppol Report");
-      return ESuccess.FAILURE;
+      return null;
     }
     if (!aMongoDBClient.isDBWritable ())
     {
       LOGGER.error ("MongoDB is not writable - not storing Peppol Report");
-      return ESuccess.FAILURE;
+      return null;
     }
 
     // Create MongoDB document
     final Document aBson = toBson (aReportData);
 
     // Write to collection
+    final InsertOneResult aResult;
     try
     {
-      if (!aMongoDBClient.getCollection (m_sCollectionNamePeppolReports).insertOne (aBson).wasAcknowledged ())
-      {
-        LOGGER.error ("Failed to insert into Peppol Reports MongoDB Collection - write was not acknowledged");
-        return ESuccess.FAILURE;
-      }
+      aResult = aMongoDBClient.getCollection (m_sCollectionNamePeppolReports).insertOne (aBson);
     }
     catch (final MongoException ex)
     {
       LOGGER.error ("Failed to insert into Peppol Reports MongoDB Collection", ex);
-      return ESuccess.FAILURE;
+      return null;
     }
 
-    return ESuccess.SUCCESS;
+    final String ret = _getInsertedID (aResult);
+    if (ret == null)
+      LOGGER.error ("Failed to insert into Peppol Reports MongoDB Collection - write was not acknowledged or no ID was created");
+    return ret;
   }
 
   /**
@@ -285,8 +305,8 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     return ret;
   }
 
-  @NonNull
-  public ESuccess storePeppolReportingSendingReport (@NonNull final PeppolReportSendingReportData aSendingReportData)
+  @Nullable
+  public String storePeppolReportingSendingReport (@NonNull final PeppolReportSendingReportData aSendingReportData)
   {
     ValueEnforcer.notNull (aSendingReportData, "aSendingReportData");
 
@@ -294,35 +314,33 @@ public class PeppolReportStorageMongoDB implements IPeppolReportStorage, IPeppol
     if (aMongoDBClient == null)
     {
       LOGGER.error ("Failed to init MongoDB client - not storing Peppol Reporting Sending Report");
-      return ESuccess.FAILURE;
+      return null;
     }
     if (!aMongoDBClient.isDBWritable ())
     {
       LOGGER.error ("MongoDB is not writable - not storing Peppol Reporting Sending Report");
-      return ESuccess.FAILURE;
+      return null;
     }
 
     // Create MongoDB document
     final Document aBson = toBson (aSendingReportData);
 
     // Write to collection
+    final InsertOneResult aResult;
     try
     {
-      if (!aMongoDBClient.getCollection (m_sCollectionNamePeppolReportingSendingReports)
-                         .insertOne (aBson)
-                         .wasAcknowledged ())
-      {
-        LOGGER.error ("Failed to insert into Peppol Reporting Sending Reports MongoDB Collection - write was not acknowledged");
-        return ESuccess.FAILURE;
-      }
+      aResult = aMongoDBClient.getCollection (m_sCollectionNamePeppolReportingSendingReports).insertOne (aBson);
     }
     catch (final MongoException ex)
     {
       LOGGER.error ("Failed to insert into Peppol Reporting Sending Reports MongoDB Collection", ex);
-      return ESuccess.FAILURE;
+      return null;
     }
 
-    return ESuccess.SUCCESS;
+    final String ret = _getInsertedID (aResult);
+    if (ret == null)
+      LOGGER.error ("Failed to insert into Peppol Reporting Sending Reports MongoDB Collection - write was not acknowledged or no ID was created");
+    return ret;
   }
 
   @NonNull

@@ -27,9 +27,9 @@ import java.time.YearMonth;
 
 import org.jspecify.annotations.NonNull;
 
-import com.helger.base.state.ESuccess;
 import com.helger.base.string.StringHelper;
 import com.helger.collection.commons.CommonsArrayList;
+import com.helger.collection.commons.CommonsHashSet;
 import com.helger.collection.commons.ICommonsList;
 import com.helger.datetime.helper.PDTFactory;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
@@ -144,6 +144,42 @@ public final class TestHelper
     assertNull (aReader.getPeppolReportingSendingReport ("does-not-exist"));
   }
 
+  @NonNull
+  private static String _store (@NonNull final IPeppolReportStorage aStorage, @NonNull final PeppolReportData aData)
+  {
+    final String sID = aStorage.storePeppolReport (aData);
+    assertTrue (StringHelper.isNotEmpty (sID));
+
+    // The returned ID is the one of the reader
+    if (aStorage instanceof final IPeppolReportStorageReader aReader)
+    {
+      assertEquals (aData, aReader.getPeppolReport (sID));
+      assertEquals (sID,
+                    _findReport (aReader.getAllPeppolReports (aData.getReportPeriod (), aData.getReportType ()),
+                                 aData.getReportCreationDT ()).getID ());
+    }
+    return sID;
+  }
+
+  @NonNull
+  private static String _store (@NonNull final IPeppolReportStorage aStorage,
+                                @NonNull final PeppolReportSendingReportData aData)
+  {
+    final String sID = aStorage.storePeppolReportingSendingReport (aData);
+    assertTrue (StringHelper.isNotEmpty (sID));
+
+    // The returned ID is the one of the reader
+    if (aStorage instanceof final IPeppolReportStorageReader aReader)
+    {
+      assertEquals (aData, aReader.getPeppolReportingSendingReport (sID));
+      assertEquals (sID,
+                    _findSendingReport (aReader.getAllPeppolReportingSendingReports (aData.getReportPeriod (),
+                                                                                       aData.getReportType ()),
+                                        aData.getReportCreationDT ()).getID ());
+    }
+    return sID;
+  }
+
   public static void runCases (@NonNull final IPeppolReportStorage aStorage)
   {
     for (final EPeppolReportType e : EPeppolReportType.values ())
@@ -151,50 +187,32 @@ public final class TestHelper
       // Storages keep millisecond precision only
       final LocalDateTime aNow = PDTFactory.getCurrentLocalDateTimeMillisOnly ();
       final YearMonth aPeriod = YearMonth.now ().minusMonths (1);
+      final ICommonsList <String> aReportIDs = new CommonsArrayList <> ();
 
       // Test with valid report
-      ESuccess eSuccess = aStorage.storePeppolReport (new PeppolReportData (e, aPeriod, aNow, "<DummyReport />", true));
-      assertTrue (eSuccess.isSuccess ());
+      aReportIDs.add (_store (aStorage, new PeppolReportData (e, aPeriod, aNow, "<DummyReport />", true)));
 
       // Test with invalid report
-      eSuccess = aStorage.storePeppolReport (new PeppolReportData (e,
-                                                                   aPeriod,
-                                                                   aNow.plusSeconds (1),
-                                                                   "<InvalidReport />",
-                                                                   false));
-      assertTrue (eSuccess.isSuccess ());
+      aReportIDs.add (_store (aStorage,
+                              new PeppolReportData (e, aPeriod, aNow.plusSeconds (1), "<InvalidReport />", false)));
 
       // Test with a larger report payload (> 64KB to exceed MySQL "text" limits if misconfigured)
       final String sLargeReport = "<LargeReport>" + StringHelper.getRepeated ('X', 100_000) + "</LargeReport>";
-      eSuccess = aStorage.storePeppolReport (new PeppolReportData (e,
-                                                                   aPeriod,
-                                                                   aNow.plusSeconds (2),
-                                                                   sLargeReport,
-                                                                   true));
-      assertTrue (eSuccess.isSuccess ());
+      aReportIDs.add (_store (aStorage, new PeppolReportData (e, aPeriod, aNow.plusSeconds (2), sLargeReport, true)));
 
       // Test with a far-past period
       final YearMonth aOldPeriod = YearMonth.of (2020, 1);
-      eSuccess = aStorage.storePeppolReport (new PeppolReportData (e,
-                                                                   aOldPeriod,
-                                                                   aNow.plusSeconds (3),
-                                                                   "<OldReport />",
-                                                                   true));
-      assertTrue (eSuccess.isSuccess ());
+      aReportIDs.add (_store (aStorage,
+                              new PeppolReportData (e, aOldPeriod, aNow.plusSeconds (3), "<OldReport />", true)));
 
       // Test with non-null sending report
-      eSuccess = aStorage.storePeppolReportingSendingReport (new PeppolReportSendingReportData (e,
-                                                                                                aPeriod,
-                                                                                                aNow,
-                                                                                                "<DummySendingReport />"));
-      assertTrue (eSuccess.isSuccess ());
+      _store (aStorage, new PeppolReportSendingReportData (e, aPeriod, aNow, "<DummySendingReport />"));
 
       // Test with null sending report
-      eSuccess = aStorage.storePeppolReportingSendingReport (new PeppolReportSendingReportData (e,
-                                                                                                aPeriod,
-                                                                                                aNow.plusSeconds (1),
-                                                                                                null));
-      assertTrue (eSuccess.isSuccess ());
+      _store (aStorage, new PeppolReportSendingReportData (e, aPeriod, aNow.plusSeconds (1), null));
+
+      // All report IDs are different
+      assertEquals (aReportIDs.size (), new CommonsHashSet <> (aReportIDs).size ());
 
       if (aStorage instanceof final IPeppolReportStorageReader aReader)
         _runReaderCases (aReader, e, aPeriod, aNow, sLargeReport);
@@ -206,17 +224,15 @@ public final class TestHelper
     final LocalDateTime aNow = PDTFactory.getCurrentLocalDateTime ();
     final YearMonth aPeriod = YearMonth.now ().minusMonths (1);
 
-    ESuccess eSuccess = aStorage.storePeppolReport (new PeppolReportData (EPeppolReportType.TSR_V10,
-                                                                          aPeriod,
-                                                                          aNow,
-                                                                          "<DummyReport />",
-                                                                          true));
-    assertTrue (eSuccess.isFailure ());
+    assertNull (aStorage.storePeppolReport (new PeppolReportData (EPeppolReportType.TSR_V10,
+                                                                  aPeriod,
+                                                                  aNow,
+                                                                  "<DummyReport />",
+                                                                  true)));
 
-    eSuccess = aStorage.storePeppolReportingSendingReport (new PeppolReportSendingReportData (EPeppolReportType.TSR_V10,
-                                                                                              aPeriod,
-                                                                                              aNow,
-                                                                                              "<DummySendingReport />"));
-    assertTrue (eSuccess.isFailure ());
+    assertNull (aStorage.storePeppolReportingSendingReport (new PeppolReportSendingReportData (EPeppolReportType.TSR_V10,
+                                                                                               aPeriod,
+                                                                                               aNow,
+                                                                                               "<DummySendingReport />")));
   }
 }

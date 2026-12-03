@@ -17,8 +17,8 @@
 package com.helger.peppol.reportingsupport;
 
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
-import com.helger.base.state.ESuccess;
 import com.helger.peppol.reportingsupport.domain.PeppolReportData;
 import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportData;
 
@@ -34,22 +34,26 @@ public interface IPeppolReportStorage
    *
    * @param aReportData
    *        The report data. May not be <code>null</code>.
-   * @return {@link ESuccess#SUCCESS} if the data was stored, {@link ESuccess#FAILURE} if storing
+   * @return The storage specific ID of the new entry (the same ID as used by
+   *         {@link IPeppolReportStorageReader}) if the data was stored, <code>null</code> if storing
    *         failed (e.g. because the backend is not reachable). Storage errors are reported via the
-   *         return value and not via exceptions. Never <code>null</code>.
+   *         return value and not via exceptions. Before v2.6.0 an <code>ESuccess</code> was
+   *         returned.
    */
-  @NonNull
-  ESuccess storePeppolReport (@NonNull PeppolReportData aReportData);
+  @Nullable
+  String storePeppolReport (@NonNull PeppolReportData aReportData);
 
   /**
    * Store a new Peppol Report Sending Report in the persistent storage.
    *
    * @param aSendingReportData
    *        The sending report data. May not be <code>null</code>.
-   * @return {@link ESuccess#SUCCESS} if the data was stored, {@link ESuccess#FAILURE} if storing
+   * @return The storage specific ID of the new entry (the same ID as used by
+   *         {@link IPeppolReportStorageReader}) if the data was stored, <code>null</code> if storing
    *         failed (e.g. because the backend is not reachable). Storage errors are reported via the
-   *         return value and not via exceptions. Never <code>null</code>.
+   *         return value and not via exceptions. Before v2.6.0 an <code>ESuccess</code> was
+   *         returned.
    */
-  @NonNull
-  ESuccess storePeppolReportingSendingReport (@NonNull PeppolReportSendingReportData aSendingReportData);
+  @Nullable
+  String storePeppolReportingSendingReport (@NonNull PeppolReportSendingReportData aSendingReportData);
 }

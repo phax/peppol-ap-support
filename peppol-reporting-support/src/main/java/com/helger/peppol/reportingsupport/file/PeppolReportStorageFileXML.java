@@ -287,8 +287,8 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
                                           .reversed ());
   }
 
-  @NonNull
-  public ESuccess storePeppolReport (@NonNull final PeppolReportData aReportData)
+  @Nullable
+  public String storePeppolReport (@NonNull final PeppolReportData aReportData)
   {
     final IMicroDocument aDoc = new MicroDocument ();
     aDoc.addChild (aReportData.getAsMicroElement (null, "PeppolReportData"));
@@ -297,11 +297,16 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
                                                                     aReportData.getReportType (),
                                                                     aReportData.getReportCreationDT (),
                                                                     FILENAME_SUFFIX_PEPPOL_REPORT));
-    return MicroWriter.writeToFile (aDoc, aTarget);
+    if (MicroWriter.writeToFile (aDoc, aTarget).isFailure ())
+    {
+      LOGGER.error ("Failed to write file '" + aTarget.getAbsolutePath () + "'");
+      return null;
+    }
+    return _getID (aTarget);
   }
 
-  @NonNull
-  public ESuccess storePeppolReportingSendingReport (@NonNull final PeppolReportSendingReportData aSendingReportData)
+  @Nullable
+  public String storePeppolReportingSendingReport (@NonNull final PeppolReportSendingReportData aSendingReportData)
   {
     final IMicroDocument aDoc = new MicroDocument ();
     aDoc.addChild (aSendingReportData.getAsMicroElement (null, "SendingReportData"));
@@ -310,7 +315,12 @@ public class PeppolReportStorageFileXML implements IPeppolReportStorage, IPeppol
                                                                     aSendingReportData.getReportType (),
                                                                     aSendingReportData.getReportCreationDT (),
                                                                     FILENAME_SUFFIX_SENDING_REPORT));
-    return MicroWriter.writeToFile (aDoc, aTarget);
+    if (MicroWriter.writeToFile (aDoc, aTarget).isFailure ())
+    {
+      LOGGER.error ("Failed to write file '" + aTarget.getAbsolutePath () + "'");
+      return null;
+    }
+    return _getID (aTarget);
   }
 
   @NonNull

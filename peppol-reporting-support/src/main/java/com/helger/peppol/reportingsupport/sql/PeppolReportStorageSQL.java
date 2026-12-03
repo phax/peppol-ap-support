@@ -29,11 +29,13 @@ import org.slf4j.LoggerFactory;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.base.state.ESuccess;
 import com.helger.base.string.StringParser;
+import com.helger.base.wrapper.Wrapper;
 import com.helger.collection.commons.ICommonsList;
 import com.helger.datetime.helper.PDTFactory;
 import com.helger.db.api.helper.DBValueHelper;
 import com.helger.db.jdbc.callback.ConstantPreparedStatementDataProvider;
 import com.helger.db.jdbc.executor.DBExecutor;
+import com.helger.db.jdbc.executor.DBExecutor.CountAndKey;
 import com.helger.db.jdbc.executor.DBResultRow;
 import com.helger.peppol.reportingsupport.EPeppolReportType;
 import com.helger.peppol.reportingsupport.IPeppolReportStorage;
@@ -84,6 +86,25 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
     return StringParser.parseLong (sID, -1);
   }
 
+  /**
+   * Convert the generated key of an insert into a storage ID.
+   *
+   * @param aCAK
+   *        The update count and generated key of the insert. May not be <code>null</code>.
+   * @return The storage ID. Never <code>null</code>.
+   * @throws IllegalStateException
+   *         if not exactly one row was inserted or the generated key is not numeric
+   */
+  @NonNull
+  private static String _getInsertedID (@NonNull final CountAndKey aCAK)
+  {
+    if (aCAK.getUpdateCount () != 1)
+      throw new IllegalStateException ("Failed to create new SQL DB entry (" + aCAK.getUpdateCount () + ")");
+    if (!(aCAK.getGeneratedKey () instanceof final Number aNumKey))
+      throw new IllegalStateException ("The generated SQL DB key is not numeric: " + aCAK.getGeneratedKey ());
+    return Long.toString (aNumKey.longValue ());
+  }
+
   @NonNull
   private static YearMonth _getReportPeriod (@NonNull final DBResultRow aRow,
                                              final int nYearIndex,
@@ -92,8 +113,8 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
     return YearMonth.of (aRow.getAsInt (nYearIndex), aRow.getAsInt (nMonthIndex));
   }
 
-  @NonNull
-  public ESuccess storePeppolReport (@NonNull final PeppolReportData aReportData)
+  @Nullable
+  public String storePeppolReport (@NonNull final PeppolReportData aReportData)
   {
     ValueEnforcer.notNull (aReportData, "ReportData");
 
@@ -101,39 +122,41 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
       LOGGER.debug ("Trying to store Peppol Report in SQL DB");
 
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
+    final Wrapper <String> aID = new Wrapper <> ();
     final ESuccess eSuccess = aExecutor.performInTransaction (() -> {
       // Create new
-      final long nCreated = aExecutor.insertOrUpdateOrDelete ("INSERT INTO " +
-                                                              m_sTableNamePrefix +
-                                                              "peppol_report (reptype, repyear, repmonth, repcreatedt, report, repvalid)" +
-                                                              " VALUES (?, ?, ?, ?, ?, ?)",
-                                                              new ConstantPreparedStatementDataProvider (DBValueHelper.getTrimmedToLength (aReportData.getReportType ()
-                                                                                                                                                      .getID (),
-                                                                                                                                           EPeppolReportType.MAX_LEN_ID),
-                                                                                                         Integer.valueOf (aReportData.getReportPeriod ()
-                                                                                                                                     .getYear ()),
-                                                                                                         Integer.valueOf (aReportData.getReportPeriod ()
-                                                                                                                                     .getMonthValue ()),
-                                                                                                         DBValueHelper.toTimestamp (PDTFactory.getWithMillisOnly (aReportData.getReportCreationDT ())),
-                                                                                                         aReportData.getReportXMLString (),
-                                                                                                         Boolean.valueOf (aReportData.isReportValid ())));
-      if (nCreated != 1)
-        throw new IllegalStateException ("Failed to create new SQL DB entry (" + nCreated + ")");
+      final CountAndKey aCAK = aExecutor.insertOrUpdateAndGetGeneratedKey ("INSERT INTO " +
+                                                                           m_sTableNamePrefix +
+                                                                           "peppol_report (reptype, repyear, repmonth, repcreatedt, report, repvalid)" +
+                                                                           " VALUES (?, ?, ?, ?, ?, ?)",
+                                                                           new ConstantPreparedStatementDataProvider (DBValueHelper.getTrimmedToLength (aReportData.getReportType ()
+                                                                                                                                                                   .getID (),
+                                                                                                                                                        EPeppolReportType.MAX_LEN_ID),
+                                                                                                                      Integer.valueOf (aReportData.getReportPeriod ()
+                                                                                                                                                  .getYear ()),
+                                                                                                                      Integer.valueOf (aReportData.getReportPeriod ()
+                                                                                                                                                  .getMonthValue ()),
+                                                                                                                      DBValueHelper.toTimestamp (PDTFactory.getWithMillisOnly (aReportData.getReportCreationDT ())),
+                                                                                                                      aReportData.getReportXMLString (),
+                                                                                                                      Boolean.valueOf (aReportData.isReportValid ())),
+                                                                           "id",
+                                                                           null);
+      aID.set (_getInsertedID (aCAK));
     });
     if (eSuccess.isFailure ())
     {
       LOGGER.error ("Failed to insert Peppol Report into SQL DB");
-      return ESuccess.FAILURE;
+      return null;
     }
 
     if (LOGGER.isDebugEnabled ())
-      LOGGER.debug ("Successfully stored Peppol Report in SQL DB");
+      LOGGER.debug ("Successfully stored Peppol Report in SQL DB with ID " + aID.get ());
 
-    return ESuccess.SUCCESS;
+    return aID.get ();
   }
 
-  @NonNull
-  public ESuccess storePeppolReportingSendingReport (@NonNull final PeppolReportSendingReportData aSendingReportData)
+  @Nullable
+  public String storePeppolReportingSendingReport (@NonNull final PeppolReportSendingReportData aSendingReportData)
   {
     ValueEnforcer.notNull (aSendingReportData, "aSendingReportData");
 
@@ -141,34 +164,36 @@ public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolRepo
       LOGGER.debug ("Trying to store Peppol Report Sending Report in SQL DB");
 
     final DBExecutor aExecutor = m_aDBExecutorSupplier.get ();
+    final Wrapper <String> aID = new Wrapper <> ();
     final ESuccess eSuccess = aExecutor.performInTransaction (() -> {
       // Create new
-      final long nCreated = aExecutor.insertOrUpdateOrDelete ("INSERT INTO " +
-                                                              m_sTableNamePrefix +
-                                                              "peppol_sending_report (reptype, repyear, repmonth, repcreatedt, sendingreport)" +
-                                                              " VALUES (?, ?, ?, ?, ?)",
-                                                              new ConstantPreparedStatementDataProvider (DBValueHelper.getTrimmedToLength (aSendingReportData.getReportType ()
-                                                                                                                                                             .getID (),
-                                                                                                                                           EPeppolReportType.MAX_LEN_ID),
-                                                                                                         Integer.valueOf (aSendingReportData.getReportPeriod ()
-                                                                                                                                            .getYear ()),
-                                                                                                         Integer.valueOf (aSendingReportData.getReportPeriod ()
-                                                                                                                                            .getMonthValue ()),
-                                                                                                         DBValueHelper.toTimestamp (PDTFactory.getWithMillisOnly (aSendingReportData.getReportCreationDT ())),
-                                                                                                         aSendingReportData.getSendingReportContent ()));
-      if (nCreated != 1)
-        throw new IllegalStateException ("Failed to create new SQL DB entry (" + nCreated + ")");
+      final CountAndKey aCAK = aExecutor.insertOrUpdateAndGetGeneratedKey ("INSERT INTO " +
+                                                                           m_sTableNamePrefix +
+                                                                           "peppol_sending_report (reptype, repyear, repmonth, repcreatedt, sendingreport)" +
+                                                                           " VALUES (?, ?, ?, ?, ?)",
+                                                                           new ConstantPreparedStatementDataProvider (DBValueHelper.getTrimmedToLength (aSendingReportData.getReportType ()
+                                                                                                                                                                          .getID (),
+                                                                                                                                                        EPeppolReportType.MAX_LEN_ID),
+                                                                                                                      Integer.valueOf (aSendingReportData.getReportPeriod ()
+                                                                                                                                                         .getYear ()),
+                                                                                                                      Integer.valueOf (aSendingReportData.getReportPeriod ()
+                                                                                                                                                         .getMonthValue ()),
+                                                                                                                      DBValueHelper.toTimestamp (PDTFactory.getWithMillisOnly (aSendingReportData.getReportCreationDT ())),
+                                                                                                                      aSendingReportData.getSendingReportContent ()),
+                                                                           "id",
+                                                                           null);
+      aID.set (_getInsertedID (aCAK));
     });
     if (eSuccess.isFailure ())
     {
       LOGGER.error ("Failed to insert Peppol Report Sending Report into SQL DB");
-      return ESuccess.FAILURE;
+      return null;
     }
 
     if (LOGGER.isDebugEnabled ())
-      LOGGER.debug ("Successfully stored Peppol Report Sending Report in SQL DB");
+      LOGGER.debug ("Successfully stored Peppol Report Sending Report in SQL DB with ID " + aID.get ());
 
-    return ESuccess.SUCCESS;
+    return aID.get ();
   }
 
   @NonNull
