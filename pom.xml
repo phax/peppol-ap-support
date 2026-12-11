@@ -63,7 +63,7 @@
   </developers>
   
   <properties>
-    <flyway.version>13.13.0</flyway.version>
+    <flyway.version>13.14.0</flyway.version>
   </properties>
 
   <dependencyManagement>
@@ -107,7 +107,7 @@
       <dependency>
         <groupId>org.glassfish.jaxb</groupId>
         <artifactId>jaxb-bom</artifactId>
-        <version>4.0.9</version>
+        <version>4.0.10</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
