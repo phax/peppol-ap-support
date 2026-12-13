@@ -136,6 +136,7 @@ Note: prior to v2.4.2 there was no dedicated BOM and `peppol-ap-support-parent-p
 # News and noteworthy
 
 v3.0.0 - work in progress
+* Requires at least ph-commons 12.9.2
 * The version was changed from v2.6.0 to v3.0.0 because of the incompatible changes
 * All backends now accept reports and sending reports of at least 100 MB: payloads of at least 1 MiB (UTF-8) are stored GZip compressed, smaller ones as is. The readers decompress transparently, and entries stored by older versions are still read. See [#9](https://github.com/phax/peppol-ap-support/issues/9)
 * Added the new enum `EPeppolReportPayloadEncoding` and the new class `PeppolReportPayloadHelper`
@@ -152,6 +153,7 @@ v3.0.0 - work in progress
 * Added the new interface `IPeppolReportStorageReader` to list, iterate (`forEach...` without keeping all entries in memory) and read the stored Peppol Reports and Sending Reports. It is implemented by `PeppolReportStorageSQL`, `PeppolReportStorageMongoDB` and `PeppolReportStorageFileXML`. See [#5](https://github.com/phax/peppol-ap-support/issues/5)
 * Added the new domain classes `PeppolReportInfo` and `PeppolReportSendingReportInfo` with the metadata of a stored entry
 * (SQL) Added the Flyway migration `V3` for all database types that adds the generated primary key column `id` to the tables `peppol_report` and `peppol_sending_report`. Existing rows get a value assigned
+* Added the new class `CPeppolApSupportVersion` in `peppol-ap-support` with the constants `BUILD_VERSION` and `BUILD_TIMESTAMP`, read from the build-time generated `peppol-ap-support-version.properties`
 
 v2.5.0 - 2026-11-28
 * Updated to peppol-reporting 5.0.0

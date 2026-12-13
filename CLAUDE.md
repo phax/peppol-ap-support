@@ -37,6 +37,10 @@ Tests require MongoDB 6.0, PostgreSQL, and MySQL 8.0. Use the provided `unittest
 - **MySQL**: user=peppol, password=peppol, database=peppol-report, port=3306
 - **MongoDB**: no auth, port=27017
 
+## Runtime version
+
+The library version is available at runtime via `com.helger.peppol.apsupport.CPeppolApSupportVersion.BUILD_VERSION` (and `BUILD_TIMESTAMP`), read via ph-commons `BuildVersionInfo` from `peppol-ap-support/src/main/resources/peppol-ap-support-version.properties`, which Maven filters (`${project.version}`, `${maven.build.timestamp}`). The `peppol-ap-support` POM filters `*.properties` resources only - do not add other `.properties` files there containing `${...}` that must stay literal.
+
 ## Architecture
 
 ### peppol-reporting-support storage backends
