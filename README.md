@@ -81,6 +81,8 @@ Since v3.0.0 the tables `peppol_report` and `peppol_sending_report` have a gener
 The same migration adds the column `repencoding` with the payload encoding (existing rows get `plain`); compressed payloads are stored Base64 encoded in the existing text columns.
 It also changes the payload columns to `LONGTEXT` on MySQL and to `clob(1G)` on DB2 (a `clob` without length is limited to 1 MB).
 
+Since v3.0.0 the MySQL tables use the character set `utf8mb4` with its default collation (Flyway migration `V4`, MySQL only), so that they match other tables in the same database.
+
 Note for MySQL: the server setting `max_allowed_packet` (64 MB by default in MySQL 8) limits the size of a single statement, and therefore the size of a stored (compressed and Base64 encoded) payload.
 
 It can be configured as followed:
@@ -144,6 +146,8 @@ v3.0.0 - work in progress
 * Added `getAsMicroElement (String, String, long)` with a compression threshold to `PeppolReportData` and `PeppolReportSendingReportData`
 * (MongoDB) A document exceeding the BSON size limit is now reported as a storage failure instead of throwing a `BsonMaximumSizeExceededException`
 * (SQL) The Flyway migration `V3` also adds the column `repencoding` to both tables, changes the payload columns to `LONGTEXT` on MySQL and to `clob(1G)` on DB2
+* (SQL) The new Flyway migration `V4` (MySQL only) converts the tables `peppol_report` and `peppol_sending_report` to the character set `utf8mb4` with its default collation, to avoid collation mismatches with other tables in the same database. See [#10](https://github.com/phax/peppol-ap-support/issues/10)
+* (SQL) Added empty Flyway migrations, so that all database types use the same migration version numbers: `V2` for DB2, Oracle and SQL Server, `V4` for all databases except MySQL
 * Requires ph-db 8.5.5
 * Incompatible: `IPeppolReportStorage.storePeppolReport` and `storePeppolReportingSendingReport` now return the storage specific ID of the new entry (the same ID as used by `IPeppolReportStorageReader`) or `null` if storing failed, instead of `ESuccess`. See [#8](https://github.com/phax/peppol-ap-support/issues/8)
 * Incompatible: `PeppolReportingSupport.validateAndStorePeppolTSR10` and `validateAndStorePeppolEUSR11` now return a `PeppolReportStoringResult` instead of `ESuccess`. It contains the new enum `EPeppolReportStoringState` (`VALID_STORED`, `INVALID_STORED`, `SERIALISATION_FAILED`, `STORAGE_FAILED`) and the ID of the stored report. See [#8](https://github.com/phax/peppol-ap-support/issues/8)
