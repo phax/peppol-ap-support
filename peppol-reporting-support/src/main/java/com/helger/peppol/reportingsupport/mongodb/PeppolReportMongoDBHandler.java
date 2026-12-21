@@ -22,6 +22,7 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import com.helger.annotation.Nonempty;
+import com.helger.annotation.concurrent.NotThreadSafe;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.config.IConfig;
 import com.helger.peppol.reporting.api.backend.PeppolReportingBackendException;
@@ -33,6 +34,7 @@ import com.helger.peppol.reporting.backend.mongodb.PeppolReportingBackendMongoDB
  *
  * @author Philip Helger
  */
+@NotThreadSafe
 public class PeppolReportMongoDBHandler implements Supplier <MongoClientWrapper>, AutoCloseable
 {
   private MongoClientWrapper m_aMongoDBClient;

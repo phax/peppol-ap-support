@@ -26,6 +26,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.helger.annotation.concurrent.NotThreadSafe;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.base.numeric.mutable.MutableBoolean;
 import com.helger.base.state.ESuccess;
@@ -55,6 +56,7 @@ import com.helger.peppol.reportingsupport.domain.PeppolReportSendingReportInfo;
  * encoded; the column <code>repencoding</code> contains the
  * {@link EPeppolReportPayloadEncoding} ID of each entry.
  */
+@NotThreadSafe
 public class PeppolReportStorageSQL implements IPeppolReportStorage, IPeppolReportStorageReader
 {
   private static final Logger LOGGER = LoggerFactory.getLogger (PeppolReportStorageSQL.class);

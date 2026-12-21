@@ -25,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.helger.annotation.concurrent.ThreadSafe;
 import com.helger.base.state.EChange;
 import com.helger.base.tostring.ToStringGenerator;
 import com.helger.cache.impl.MappedKeyProviderCache;
@@ -44,6 +45,7 @@ import com.helger.smpclient.url.dns.PeppolNaptrURLProvider;
  * @author Philip Helger
  * @since 10.0.0
  */
+@ThreadSafe
 public class BusinessCardCache
 {
   private static final Logger LOGGER = LoggerFactory.getLogger (BusinessCardCache.class);

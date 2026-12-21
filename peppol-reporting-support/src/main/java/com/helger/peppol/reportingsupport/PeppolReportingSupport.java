@@ -28,6 +28,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.helger.annotation.Nonempty;
+import com.helger.annotation.concurrent.NotThreadSafe;
 import com.helger.annotation.misc.ChangeNextMajorRelease;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.base.log.ILogHandler;
@@ -60,6 +61,7 @@ import com.helger.xml.transform.TransformSourceFactory;
  *
  * @author Philip Helger
  */
+@NotThreadSafe
 public final class PeppolReportingSupport
 {
   private static final Logger LOGGER = LoggerFactory.getLogger (PeppolReportingSupport.class);

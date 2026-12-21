@@ -200,6 +200,7 @@ v3.0.0 - work in progress
 * Added the new class `CPeppolApSupportVersion` in `peppol-ap-support` with the constants `BUILD_VERSION` and `BUILD_TIMESTAMP`, read from the build-time generated `peppol-ap-support-version.properties`
 * `MLRSupportCache` and `MLSSupportCache` can now be used from multiple threads at the same time: the internal cache is guarded by a read-write lock
 * `IPeppolReportSenderCallback` now extends `ICallback`
+* The public classes now declare their thread-safety with `@ThreadSafe` or `@NotThreadSafe`
 * The build now runs the forbidden-apis check on all modules
 * Added a migration section for v3.0.0 to this README
 

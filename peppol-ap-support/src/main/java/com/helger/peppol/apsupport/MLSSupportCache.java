@@ -19,6 +19,7 @@ package com.helger.peppol.apsupport;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import com.helger.annotation.concurrent.ThreadSafe;
 import com.helger.peppol.servicedomain.EPeppolNetwork;
 import com.helger.peppolid.IParticipantIdentifier;
 import com.helger.peppolid.peppol.doctype.EPredefinedDocumentTypeIdentifier;
@@ -32,6 +33,7 @@ import com.helger.xsds.peppol.smp1.EndpointType;
  * @author Philip Helger
  * @since 1.0.2
  */
+@ThreadSafe
 public final class MLSSupportCache extends AbstractDocTypeSupportCache <MLSSupportCache>
 {
   /**

@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory;
 
 import com.helger.annotation.Nonempty;
 import com.helger.annotation.concurrent.GuardedBy;
+import com.helger.annotation.concurrent.ThreadSafe;
 import com.helger.base.concurrent.SimpleReadWriteLock;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.base.trait.IGenericImplTrait;
@@ -51,6 +52,7 @@ import com.helger.xsds.peppol.smp1.EndpointType;
  *        The actual implementation type
  * @since 1.0.2
  */
+@ThreadSafe
 public abstract class AbstractDocTypeSupportCache <IMPLTYPE extends AbstractDocTypeSupportCache <IMPLTYPE>> implements
                                                   IGenericImplTrait <IMPLTYPE>
 {
