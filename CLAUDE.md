@@ -30,6 +30,8 @@ mvn -pl peppol-reporting-support test -Dtest=PeppolReportStorageSQLTest
 mvn -pl peppol-reporting-support test -Dtest=PeppolReportStorageSQLTest#testMethodName
 ```
 
+The root POM activates the `forbiddenapis` plugin (with the `ph-forbidden-apis` signatures) for all modules, main and test code: e.g. `System.out` or `YearMonth.now ()` without a clock fail the build.
+
 ## Test Database Requirements
 
 Tests require MongoDB 6.0, PostgreSQL, and MySQL 8.0. Use the provided `unittest-db-docker-compose.yml` or start them manually. Expected credentials:

@@ -24,6 +24,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.helger.annotation.Nonempty;
+import com.helger.annotation.concurrent.GuardedBy;
+import com.helger.base.concurrent.SimpleReadWriteLock;
 import com.helger.base.enforce.ValueEnforcer;
 import com.helger.base.trait.IGenericImplTrait;
 import com.helger.collection.commons.CommonsHashMap;
@@ -56,8 +58,11 @@ public abstract class AbstractDocTypeSupportCache <IMPLTYPE extends AbstractDocT
   public static final Duration DEFAULT_MAX_CACHE_DURATION = Duration.ofHours (6);
   private static final Logger LOGGER = LoggerFactory.getLogger (AbstractDocTypeSupportCache.class);
 
+  private final SimpleReadWriteLock m_aRWLock = new SimpleReadWriteLock ();
   private final EPeppolNetwork m_ePeppolNetwork;
+  @GuardedBy ("m_aRWLock")
   private Duration m_aMaxCacheDuration = DEFAULT_MAX_CACHE_DURATION;
+  @GuardedBy ("m_aRWLock")
   private final ICommonsMap <String, ExpiringObject <EndpointType>> m_aMap = new CommonsHashMap <> ();
   private final IDocumentTypeIdentifier m_aDocTypeID;
   private final IProcessIdentifier m_aProcessID;
@@ -108,7 +113,7 @@ public abstract class AbstractDocTypeSupportCache <IMPLTYPE extends AbstractDocT
   @NonNull
   public final Duration getMaxCacheDuration ()
   {
-    return m_aMaxCacheDuration;
+    return m_aRWLock.readLockedGet ( () -> m_aMaxCacheDuration);
   }
 
   /**
@@ -122,7 +127,7 @@ public abstract class AbstractDocTypeSupportCache <IMPLTYPE extends AbstractDocT
   public final IMPLTYPE setMaxCacheDuration (@NonNull final Duration aMaxCacheDuration)
   {
     ValueEnforcer.notNull (aMaxCacheDuration, "MaxCacheDuration");
-    m_aMaxCacheDuration = aMaxCacheDuration;
+    m_aRWLock.writeLocked ( () -> m_aMaxCacheDuration = aMaxCacheDuration);
     return thisAsT ();
   }
 
@@ -133,20 +138,17 @@ public abstract class AbstractDocTypeSupportCache <IMPLTYPE extends AbstractDocT
     final String sKey = aPID.getURIEncoded ();
 
     // Check in cache
-    final ExpiringObject <EndpointType> aItem = m_aMap.get (sKey);
-    if (aItem != null)
+    final ExpiringObject <EndpointType> aItem = m_aRWLock.readLockedGet ( () -> m_aMap.get (sKey));
+    if (aItem != null && !aItem.isExpiredNow ())
     {
-      if (!aItem.isExpiredNow ())
-      {
-        final EndpointType ret = aItem.getObject ();
-        if (LOGGER.isDebugEnabled ())
-          LOGGER.debug (m_sDocTypeName + " support for '" + sKey + "' is taken from cache: " + (ret != null));
-        return ret;
-      }
-      m_aMap.remove (sKey);
+      final EndpointType ret = aItem.getObject ();
+      if (LOGGER.isDebugEnabled ())
+        LOGGER.debug (m_sDocTypeName + " support for '" + sKey + "' is taken from cache: " + (ret != null));
+      return ret;
     }
 
-    // Query from SMP
+    // Query from SMP - outside of the lock, so that a slow SMP does not block the cache.
+    // Concurrent lookups of the same key may query the SMP more than once; the last result wins.
     EndpointType aEndpoint = null;
     try
     {
@@ -167,7 +169,8 @@ public abstract class AbstractDocTypeSupportCache <IMPLTYPE extends AbstractDocT
     }
 
     // Remember in cache
-    m_aMap.put (sKey, ExpiringObject.ofDuration (aEndpoint, m_aMaxCacheDuration));
+    final EndpointType aFinalEndpoint = aEndpoint;
+    m_aRWLock.writeLocked ( () -> m_aMap.put (sKey, ExpiringObject.ofDuration (aFinalEndpoint, m_aMaxCacheDuration)));
 
     return aEndpoint;
   }

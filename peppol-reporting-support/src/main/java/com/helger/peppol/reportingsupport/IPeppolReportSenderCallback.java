@@ -19,6 +19,7 @@ package com.helger.peppol.reportingsupport;
 import org.jspecify.annotations.NonNull;
 
 import com.helger.annotation.Nonempty;
+import com.helger.base.callback.ICallback;
 import com.helger.peppolid.IDocumentTypeIdentifier;
 import com.helger.peppolid.IProcessIdentifier;
 
@@ -28,7 +29,7 @@ import com.helger.peppolid.IProcessIdentifier;
  *
  * @author Philip Helger
  */
-public interface IPeppolReportSenderCallback
+public interface IPeppolReportSenderCallback extends ICallback
 {
   /**
    * Send a Peppol message via AS4

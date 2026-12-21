@@ -25,6 +25,7 @@ import java.time.YearMonth;
 import org.junit.Test;
 
 import com.helger.peppol.reportingsupport.EPeppolReportType;
+import com.helger.unittest.support.TestHelper;
 import com.helger.xml.microdom.IMicroElement;
 
 /**
@@ -53,5 +54,41 @@ public final class PeppolReportSendingReportDataTest
     assertNotNull (eRoot.getFirstChildElement ("ReportMonth"));
     assertEquals ("2", eRoot.getFirstChildElement ("ReportMonth").getTextContent ());
     assertEquals ("<SendingReport />", eRoot.getFirstChildElement ("SendingReport").getTextContent ());
+  }
+
+  @Test
+  public void testEqualsHashCode ()
+  {
+    final YearMonth aPeriod = YearMonth.of (2026, 11);
+    final LocalDateTime aDT = LocalDateTime.of (2026, 12, 3, 10, 15, 30);
+    final PeppolReportSendingReportData aData = new PeppolReportSendingReportData (EPeppolReportType.TSR_V10,
+                                                                                   aPeriod,
+                                                                                   aDT,
+                                                                                   "<SendingReport />");
+    TestHelper.testDefaultImplementationWithEqualContentObject (aData,
+                                                                new PeppolReportSendingReportData (EPeppolReportType.TSR_V10,
+                                                                                                   aPeriod,
+                                                                                                   aDT,
+                                                                                                   "<SendingReport />"));
+    TestHelper.testDefaultImplementationWithDifferentContentObject (aData,
+                                                                    new PeppolReportSendingReportData (EPeppolReportType.EUSR_V11,
+                                                                                                       aPeriod,
+                                                                                                       aDT,
+                                                                                                       "<SendingReport />"));
+    TestHelper.testDefaultImplementationWithDifferentContentObject (aData,
+                                                                    new PeppolReportSendingReportData (EPeppolReportType.TSR_V10,
+                                                                                                       aPeriod.plusMonths (1),
+                                                                                                       aDT,
+                                                                                                       "<SendingReport />"));
+    TestHelper.testDefaultImplementationWithDifferentContentObject (aData,
+                                                                    new PeppolReportSendingReportData (EPeppolReportType.TSR_V10,
+                                                                                                       aPeriod,
+                                                                                                       aDT.plusSeconds (1),
+                                                                                                       "<SendingReport />"));
+    TestHelper.testDefaultImplementationWithDifferentContentObject (aData,
+                                                                    new PeppolReportSendingReportData (EPeppolReportType.TSR_V10,
+                                                                                                       aPeriod,
+                                                                                                       aDT,
+                                                                                                       null));
   }
 }

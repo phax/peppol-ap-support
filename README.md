@@ -82,6 +82,11 @@ The same migration adds the column `repencoding` with the payload encoding (exis
 It also changes the payload columns to `LONGTEXT` on MySQL and to `clob(1G)` on DB2 (a `clob` without length is limited to 1 MB).
 
 Since v3.0.0 the MySQL tables use the character set `utf8mb4` with its default collation (Flyway migration `V4`, MySQL only), so that they match other tables in the same database.
+Create a new MySQL / MariaDB database with the same character set, so that all tables in it share the default collation of `utf8mb4`:
+
+```sql
+CREATE DATABASE `peppol-report` DEFAULT CHARACTER SET utf8mb4;
+```
 
 Note for MySQL: the server setting `max_allowed_packet` (64 MB by default in MySQL 8) limits the size of a single statement, and therefore the size of a stored (compressed and Base64 encoded) payload.
 
@@ -135,29 +140,68 @@ Alternatively use the following code in your `dependencyManagement` section to u
 
 Note: prior to v2.4.2 there was no dedicated BOM and `peppol-ap-support-parent-pom` had to be imported instead, which also carries the build configuration of this project.
 
+# Migration
+
+## Migrating from v2.x to v3.0.0
+
+* Update to at least ph-commons 12.9.2 and ph-db 8.5.5.
+* `IPeppolReportStorage.storePeppolReport` and `storePeppolReportingSendingReport` return the storage specific ID of the new entry or `null` instead of `ESuccess`.
+  Callers replace `isSuccess ()` with a `!= null` check.
+  Own implementations of `IPeppolReportStorage` return the ID of the stored entry, or `null` if storing failed, instead of throwing an exception.
+* `PeppolReportingSupport.validateAndStorePeppolTSR10` and `validateAndStorePeppolEUSR11` return a `PeppolReportStoringResult` instead of `ESuccess`.
+  It still implements `ISuccessIndicator`: `isSuccess ()` is only `true` if the report is valid and was stored.
+  Use `isStored ()` or `getState ()` to tell an invalid stored report and a storage failure apart.
+* `PeppolReportingSupport.sendPeppolReport` returns a `PeppolReportSendingResult` instead of `ESuccess`.
+  It still implements `ISuccessIndicator`: `isSuccess ()` is only `true` if the report was sent and the sending report was stored.
+  If `isSent ()` is `true`, the report must not be sent again, even if storing the sending report failed.
+* `PeppolReportStorageSQL` and `PeppolReportStorageMongoDB` no longer throw an `IllegalStateException` if storing fails, but return `null`.
+  Code that catches the exception checks the return value instead.
+* SQL backend: the Flyway migrations `V3` (all database types) and `V4` (MySQL only) are applied automatically on startup, if Flyway is enabled.
+  If Flyway is disabled, apply the scripts of your database type manually.
+* File backend: `PeppolReportData` and `PeppolReportSendingReportData` now write the report month as element `ReportMonth`.
+
 # News and noteworthy
 
 v3.0.0 - work in progress
 * Requires at least ph-commons 12.9.2
 * The version was changed from v2.6.0 to v3.0.0 because of the incompatible changes
-* All backends now accept reports and sending reports of at least 100 MB: payloads of at least 1 MiB (UTF-8) are stored GZip compressed, smaller ones as is. The readers decompress transparently, and entries stored by older versions are still read. See [#9](https://github.com/phax/peppol-ap-support/issues/9)
+* All backends now accept reports and sending reports of at least 100 MB: payloads of at least 1 MiB (UTF-8) are stored GZip compressed, smaller ones as is.
+  The readers decompress transparently, and entries stored by older versions are still read.
+  See [#9](https://github.com/phax/peppol-ap-support/issues/9)
 * Added the new enum `EPeppolReportPayloadEncoding` and the new class `PeppolReportPayloadHelper`
 * Added `setCompressionThresholdBytes (long)` to `PeppolReportStorageSQL`, `PeppolReportStorageMongoDB` and `PeppolReportStorageFileXML`
 * Added `getAsMicroElement (String, String, long)` with a compression threshold to `PeppolReportData` and `PeppolReportSendingReportData`
 * (MongoDB) A document exceeding the BSON size limit is now reported as a storage failure instead of throwing a `BsonMaximumSizeExceededException`
 * (SQL) The Flyway migration `V3` also adds the column `repencoding` to both tables, changes the payload columns to `LONGTEXT` on MySQL and to `clob(1G)` on DB2
-* (SQL) The new Flyway migration `V4` (MySQL only) converts the tables `peppol_report` and `peppol_sending_report` to the character set `utf8mb4` with its default collation, to avoid collation mismatches with other tables in the same database. See [#10](https://github.com/phax/peppol-ap-support/issues/10)
+* (SQL) The new Flyway migration `V4` (MySQL only) converts the tables `peppol_report` and `peppol_sending_report` to the character set `utf8mb4` with its default collation, to avoid collation mismatches with other tables in the same database.
+  See [#10](https://github.com/phax/peppol-ap-support/issues/10)
 * (SQL) Added empty Flyway migrations, so that all database types use the same migration version numbers: `V2` for DB2, Oracle and SQL Server, `V4` for all databases except MySQL
 * Requires ph-db 8.5.5
-* Incompatible: `IPeppolReportStorage.storePeppolReport` and `storePeppolReportingSendingReport` now return the storage specific ID of the new entry (the same ID as used by `IPeppolReportStorageReader`) or `null` if storing failed, instead of `ESuccess`. See [#8](https://github.com/phax/peppol-ap-support/issues/8)
-* Incompatible: `PeppolReportingSupport.validateAndStorePeppolTSR10` and `validateAndStorePeppolEUSR11` now return a `PeppolReportStoringResult` instead of `ESuccess`. It contains the new enum `EPeppolReportStoringState` (`VALID_STORED`, `INVALID_STORED`, `SERIALISATION_FAILED`, `STORAGE_FAILED`) and the ID of the stored report. See [#8](https://github.com/phax/peppol-ap-support/issues/8)
-* Incompatible: `PeppolReportingSupport.sendPeppolReport` now returns a `PeppolReportSendingResult` instead of `ESuccess`. It contains the new enum `EPeppolReportSendingState` (`SENT_STORED`, `SENDING_FAILED`, `SENT_STORAGE_FAILED`) and the ID of the stored sending report. A report in state `SENT_STORAGE_FAILED` was handed over and must not be sent again. See [#8](https://github.com/phax/peppol-ap-support/issues/8)
-* Fixed the XML representation of `PeppolReportData` and `PeppolReportSendingReportData` (used by `PeppolReportStorageFileXML`): the report month is now written as `ReportMonth` instead of a second `ReportType` element. See [#6](https://github.com/phax/peppol-ap-support/issues/6)
-* `PeppolReportStorageSQL` and `PeppolReportStorageMongoDB` now report a failure via the return value (`null`, see below) instead of throwing an `IllegalStateException` if storing fails. `PeppolReportStorageMongoDB` also converts a `MongoException` on insert into a failure. See [#7](https://github.com/phax/peppol-ap-support/issues/7)
-* Added the new interface `IPeppolReportStorageReader` to list, iterate (`forEach...` without keeping all entries in memory) and read the stored Peppol Reports and Sending Reports. It is implemented by `PeppolReportStorageSQL`, `PeppolReportStorageMongoDB` and `PeppolReportStorageFileXML`. See [#5](https://github.com/phax/peppol-ap-support/issues/5)
+* Incompatible: `IPeppolReportStorage.storePeppolReport` and `storePeppolReportingSendingReport` now return the storage specific ID of the new entry (the same ID as used by `IPeppolReportStorageReader`) or `null` if storing failed, instead of `ESuccess`.
+  See [#8](https://github.com/phax/peppol-ap-support/issues/8)
+* Incompatible: `PeppolReportingSupport.validateAndStorePeppolTSR10` and `validateAndStorePeppolEUSR11` now return a `PeppolReportStoringResult` instead of `ESuccess`.
+  It contains the new enum `EPeppolReportStoringState` (`VALID_STORED`, `INVALID_STORED`, `SERIALISATION_FAILED`, `STORAGE_FAILED`) and the ID of the stored report.
+  See [#8](https://github.com/phax/peppol-ap-support/issues/8)
+* Incompatible: `PeppolReportingSupport.sendPeppolReport` now returns a `PeppolReportSendingResult` instead of `ESuccess`.
+  It contains the new enum `EPeppolReportSendingState` (`SENT_STORED`, `SENDING_FAILED`, `SENT_STORAGE_FAILED`) and the ID of the stored sending report.
+  A report in state `SENT_STORAGE_FAILED` was handed over and must not be sent again.
+  See [#8](https://github.com/phax/peppol-ap-support/issues/8)
+* Fixed the XML representation of `PeppolReportData` and `PeppolReportSendingReportData` (used by `PeppolReportStorageFileXML`): the report month is now written as `ReportMonth` instead of a second `ReportType` element.
+  See [#6](https://github.com/phax/peppol-ap-support/issues/6)
+* `PeppolReportStorageSQL` and `PeppolReportStorageMongoDB` now report a failure via the return value (`null`, see below) instead of throwing an `IllegalStateException` if storing fails.
+  `PeppolReportStorageMongoDB` also converts a `MongoException` on insert into a failure.
+  See [#7](https://github.com/phax/peppol-ap-support/issues/7)
+* Added the new interface `IPeppolReportStorageReader` to list, iterate (`forEach...` without keeping all entries in memory) and read the stored Peppol Reports and Sending Reports.
+  It is implemented by `PeppolReportStorageSQL`, `PeppolReportStorageMongoDB` and `PeppolReportStorageFileXML`.
+  See [#5](https://github.com/phax/peppol-ap-support/issues/5)
 * Added the new domain classes `PeppolReportInfo` and `PeppolReportSendingReportInfo` with the metadata of a stored entry
-* (SQL) Added the Flyway migration `V3` for all database types that adds the generated primary key column `id` to the tables `peppol_report` and `peppol_sending_report`. Existing rows get a value assigned
+* (SQL) Added the Flyway migration `V3` for all database types that adds the generated primary key column `id` to the tables `peppol_report` and `peppol_sending_report`.
+  Existing rows get a value assigned
 * Added the new class `CPeppolApSupportVersion` in `peppol-ap-support` with the constants `BUILD_VERSION` and `BUILD_TIMESTAMP`, read from the build-time generated `peppol-ap-support-version.properties`
+* `MLRSupportCache` and `MLSSupportCache` can now be used from multiple threads at the same time: the internal cache is guarded by a read-write lock
+* `IPeppolReportSenderCallback` now extends `ICallback`
+* The build now runs the forbidden-apis check on all modules
+* Added a migration section for v3.0.0 to this README
 
 v2.5.0 - 2026-11-28
 * Updated to peppol-reporting 5.0.0

@@ -25,6 +25,7 @@ import java.time.YearMonth;
 import org.junit.Test;
 
 import com.helger.peppol.reportingsupport.EPeppolReportType;
+import com.helger.unittest.support.TestHelper;
 import com.helger.xml.microdom.IMicroElement;
 
 /**
@@ -49,5 +50,49 @@ public final class PeppolReportDataTest
     assertNotNull (eRoot.getFirstChildElement ("ReportMonth"));
     assertEquals ("11", eRoot.getFirstChildElement ("ReportMonth").getTextContent ());
     assertEquals ("<Report />", eRoot.getFirstChildElement ("ReportXML").getTextContent ());
+  }
+
+  @Test
+  public void testEqualsHashCode ()
+  {
+    final YearMonth aPeriod = YearMonth.of (2026, 11);
+    final LocalDateTime aDT = LocalDateTime.of (2026, 12, 3, 10, 15, 30);
+    final PeppolReportData aData = new PeppolReportData (EPeppolReportType.TSR_V10, aPeriod, aDT, "<Report />", true);
+    TestHelper.testDefaultImplementationWithEqualContentObject (aData,
+                                                                new PeppolReportData (EPeppolReportType.TSR_V10,
+                                                                                      aPeriod,
+                                                                                      aDT,
+                                                                                      "<Report />",
+                                                                                      true));
+    TestHelper.testDefaultImplementationWithDifferentContentObject (aData,
+                                                                    new PeppolReportData (EPeppolReportType.EUSR_V11,
+                                                                                          aPeriod,
+                                                                                          aDT,
+                                                                                          "<Report />",
+                                                                                          true));
+    TestHelper.testDefaultImplementationWithDifferentContentObject (aData,
+                                                                    new PeppolReportData (EPeppolReportType.TSR_V10,
+                                                                                          aPeriod.plusMonths (1),
+                                                                                          aDT,
+                                                                                          "<Report />",
+                                                                                          true));
+    TestHelper.testDefaultImplementationWithDifferentContentObject (aData,
+                                                                    new PeppolReportData (EPeppolReportType.TSR_V10,
+                                                                                          aPeriod,
+                                                                                          aDT.plusSeconds (1),
+                                                                                          "<Report />",
+                                                                                          true));
+    TestHelper.testDefaultImplementationWithDifferentContentObject (aData,
+                                                                    new PeppolReportData (EPeppolReportType.TSR_V10,
+                                                                                          aPeriod,
+                                                                                          aDT,
+                                                                                          "<Report2 />",
+                                                                                          true));
+    TestHelper.testDefaultImplementationWithDifferentContentObject (aData,
+                                                                    new PeppolReportData (EPeppolReportType.TSR_V10,
+                                                                                          aPeriod,
+                                                                                          aDT,
+                                                                                          "<Report />",
+                                                                                          false));
   }
 }

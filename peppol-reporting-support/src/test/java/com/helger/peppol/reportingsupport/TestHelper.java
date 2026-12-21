@@ -242,7 +242,7 @@ public final class TestHelper
     {
       // Storages keep millisecond precision only
       final LocalDateTime aNow = PDTFactory.getCurrentLocalDateTimeMillisOnly ();
-      final YearMonth aPeriod = YearMonth.now ().minusMonths (1);
+      final YearMonth aPeriod = YearMonth.from (aNow).minusMonths (1);
       final ICommonsList <String> aReportIDs = new CommonsArrayList <> ();
 
       // Test with valid report
@@ -312,7 +312,7 @@ public final class TestHelper
   public static void runFailureCases (@NonNull final IPeppolReportStorage aStorage)
   {
     final LocalDateTime aNow = PDTFactory.getCurrentLocalDateTime ();
-    final YearMonth aPeriod = YearMonth.now ().minusMonths (1);
+    final YearMonth aPeriod = YearMonth.from (aNow).minusMonths (1);
 
     assertNull (aStorage.storePeppolReport (new PeppolReportData (EPeppolReportType.TSR_V10,
                                                                   aPeriod,
